@@ -62,32 +62,50 @@ describe('run', () => {
     expect(result.exitCode).toBe(65);
   });
 
-  it('limits the depth of calls', () => {
-    const recursion = (depth: number): string =>
-      `fun f(n) { if (n > 0) f(n - 1); } f(${depth});`;
+  it('reports a runtime error, exits with 70 and keeps earlier output', () => {
+    expect(run('print 1;\nprint -"a";')).toEqual({
+      output: ['1'],
+      errors: ['Operand must be a number.\n[line 2]'],
+      exitCode: 70,
+    });
+  });
+});
 
-    expect(run(recursion(2), { maxCallDepth: 3 }).exitCode).toBe(0);
+describe('run: call depth', () => {
+  const recursion = (depth: number): string =>
+    `fun f(n) { if (n > 0) f(n - 1); } f(${depth});`;
+
+  it('allows as many nested calls as the limit', () => {
+    expect(run(recursion(2), { maxCallDepth: 3 })).toEqual({
+      output: [],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it('reports Stack overflow one call past the limit', () => {
     expect(run(recursion(3), { maxCallDepth: 3 })).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 1]'],
       exitCode: 70,
     });
-    expect(
-      run('fun f() { return 1; } for (var i = 0; i < 9; i = i + 1) f();', {
-        maxCallDepth: 2,
-      }).exitCode,
-    ).toBe(0);
-    expect(run('fun f() {\n  f();\n}\nf();')).toEqual({
+  });
+
+  it('does not count calls that have already returned', () => {
+    const calls =
+      'fun f() { return 1; } for (var i = 0; i < 9; i = i + 1) f();';
+
+    expect(run(calls, { maxCallDepth: 2 })).toEqual({
       output: [],
-      errors: ['Stack overflow.\n[line 2]'],
-      exitCode: 70,
+      errors: [],
+      exitCode: 0,
     });
   });
 
-  it('reports a runtime error, exits with 70 and keeps earlier output', () => {
-    expect(run('print 1;\nprint -"a";')).toEqual({
-      output: ['1'],
-      errors: ['Operand must be a number.\n[line 2]'],
+  it('stops endless recursion with the default limit', () => {
+    expect(run('fun f() {\n  f();\n}\nf();')).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 2]'],
       exitCode: 70,
     });
   });
@@ -237,6 +255,12 @@ describe('printAst', () => {
       errors: ["[line 1] Error at ';': Expect expression."],
       exitCode: 65,
     });
+  });
+
+  it('prints a number too large for a double as Infinity', () => {
+    expect(printAst(`print ${'9'.repeat(400)};`).output).toEqual([
+      '(print Infinity)',
+    ]);
   });
 
   it('prints a tree nested up to the limit', () => {

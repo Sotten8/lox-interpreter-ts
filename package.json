@@ -17,6 +17,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:random": "vitest run test/property --mode random",
     "coverage": "vitest run --coverage",
     "mutation": "stryker run",
     "lox": "tsx src/main.ts",
