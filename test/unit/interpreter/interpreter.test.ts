@@ -53,16 +53,18 @@ describe('interpret: printing', () => {
     ]);
   });
 
-  it('prints one line per print statement and nothing else', () => {
-    expect(outputOf('print 1; print "two"; print nil;')).toEqual([
-      '1',
-      'two',
-      'nil',
-    ]);
-    expect(outputOf('print "1\n2";')).toEqual(['1\n2']);
-    expect(outputOf('print "";')).toEqual(['']);
-    expect(outputOf('1 + 2; "a";')).toEqual([]);
-    expect(outputOf('')).toEqual([]);
+  it.each([
+    [
+      'one line for every print statement',
+      'print 1; print "two"; print nil;',
+      ['1', 'two', 'nil'],
+    ],
+    ['a string with a line break as one item', 'print "1\n2";', ['1\n2']],
+    ['an empty line for an empty string', 'print "";', ['']],
+    ['nothing for expression statements', '1 + 2; "a";', []],
+    ['nothing for an empty program', '', []],
+  ])('prints %s', (_, source, lines) => {
+    expect(outputOf(source)).toEqual(lines);
   });
 });
 
