@@ -202,6 +202,35 @@ describe('parse: logical operators', () => {
   });
 });
 
+describe('parse: node kinds', () => {
+  it.each([
+    ['x or y', { kind: 'logical' }],
+    ['x and y', { kind: 'logical' }],
+    ['x and y or z', { kind: 'logical', left: { kind: 'logical' } }],
+    ['x or y and z', { kind: 'logical', right: { kind: 'logical' } }],
+    [
+      'x == y and z',
+      {
+        kind: 'logical',
+        left: { kind: 'binary' },
+        right: { kind: 'variable' },
+      },
+    ],
+    ['x + y', { kind: 'binary' }],
+    ['x * y', { kind: 'binary' }],
+    ['x < y', { kind: 'binary' }],
+    ['x != y', { kind: 'binary' }],
+    ['this', { kind: 'this' }],
+    ['true', { kind: 'literal', value: true }],
+    ['false', { kind: 'literal', value: false }],
+    ['nil', { kind: 'literal', value: null }],
+  ])('builds the right kind of node for %s', (source, node) => {
+    expect(parseSource(`${source};`).statements).toMatchObject([
+      { kind: 'expression', expression: node },
+    ]);
+  });
+});
+
 describe('parse: if', () => {
   it('parses if and else', () => {
     expect(trees('if (a) 1;')).toEqual(['(if a (expr 1))']);
