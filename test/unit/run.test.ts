@@ -157,6 +157,74 @@ describe('run: call depth', () => {
       exitCode: 70,
     });
   });
+
+  it('stops a class whose init creates the class again', () => {
+    expect(run('class Mirror {\n  init() { Mirror(); }\n}\nMirror();')).toEqual(
+      {
+        output: [],
+        errors: ['Stack overflow.\n[line 2]'],
+        exitCode: 70,
+      },
+    );
+  });
+
+  const PATHS: [string, (n: number) => string][] = [
+    ['functions', recursion],
+    [
+      'methods',
+      (n) =>
+        `class A { m(n) { if (n > 0) this.m(n - 1); } } var a = A(); a.m(${n});`,
+    ],
+    [
+      'initializers',
+      (n) => `class A { init(n) { if (n > 0) A(n - 1); } } A(${n});`,
+    ],
+    [
+      'inherited initializers',
+      (n) =>
+        `class A { init(n) { if (n > 0) B(n - 1); } } class B < A {} B(${n});`,
+    ],
+    [
+      'init called as a method',
+      (n) =>
+        `class A { init(n) { if (n > 0) this.init(n - 1); } } A(0).init(${n});`,
+    ],
+  ];
+
+  it.each(PATHS)('allows %s nested up to the limit', (_, program) => {
+    expect(run(program(2), { maxCallDepth: 3 })).toEqual({
+      output: [],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it.each(PATHS)('limits the depth of %s', (_, program) => {
+    expect(run(program(3), { maxCallDepth: 3 })).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 1]'],
+      exitCode: 70,
+    });
+  });
+
+  it.each([
+    [
+      'a built-in function',
+      'fun f() { return clock() > 0; } print f();',
+      'true',
+    ],
+    [
+      'a class without init',
+      'class Box {} fun f() { return Box(); } print f();',
+      'Box instance',
+    ],
+  ])('does not count %s as a nested call', (_, source, printed) => {
+    expect(run(source, { maxCallDepth: 1 })).toEqual({
+      output: [printed],
+      errors: [],
+      exitCode: 0,
+    });
+  });
 });
 
 describe('run: edge cases', () => {
@@ -189,6 +257,19 @@ describe('run: limits of the JavaScript engine', () => {
     ).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 2]'],
+      exitCode: 70,
+    });
+  });
+
+  it('reports a JavaScript stack overflow inside init as Stack overflow', () => {
+    expect(
+      run(
+        'class A {\n  init(n) {\n    if (n > 0) A(n - 1);\n  }\n}\nA(1000000);',
+        { maxCallDepth: 1_000_000 },
+      ),
+    ).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 3]'],
       exitCode: 70,
     });
   });
