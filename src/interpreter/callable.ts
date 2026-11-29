@@ -14,7 +14,11 @@ export class ReturnSignal {
 
 export abstract class LoxCallable {
   abstract get arity(): number;
-  abstract call(interpreter: Interpreter, args: readonly LoxValue[]): LoxValue;
+  abstract call(
+    interpreter: Interpreter,
+    args: readonly LoxValue[],
+    line: number,
+  ): LoxValue;
   abstract toString(): string;
 }
 
@@ -70,21 +74,27 @@ export class LoxFunction extends LoxCallable {
     return new LoxFunction(this.declaration, environment, this.isInitializer);
   }
 
-  call(interpreter: Interpreter, args: readonly LoxValue[]): LoxValue {
-    const environment = new Environment(this.closure);
-    this.declaration.params.forEach((param, index) => {
-      environment.define(param.lexeme, args[index] as LoxValue);
-    });
-    let result: LoxValue = null;
-    try {
-      interpreter.executeBlock(this.declaration.body, environment);
-    } catch (error) {
-      if (!(error instanceof ReturnSignal)) {
-        throw error;
+  call(
+    interpreter: Interpreter,
+    args: readonly LoxValue[],
+    line: number,
+  ): LoxValue {
+    return interpreter.withFrame(line, () => {
+      const environment = new Environment(this.closure);
+      this.declaration.params.forEach((param, index) => {
+        environment.define(param.lexeme, args[index] as LoxValue);
+      });
+      let result: LoxValue = null;
+      try {
+        interpreter.executeBlock(this.declaration.body, environment);
+      } catch (error) {
+        if (!(error instanceof ReturnSignal)) {
+          throw error;
+        }
+        result = error.value;
       }
-      result = error.value;
-    }
-    return this.isInitializer ? this.closure.getAt(0, 'this') : result;
+      return this.isInitializer ? this.closure.getAt(0, 'this') : result;
+    });
   }
 
   toString(): string {
