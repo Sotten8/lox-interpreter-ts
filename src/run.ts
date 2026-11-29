@@ -4,7 +4,7 @@ import {
   type CompileError,
 } from './common/errors';
 import { resolve } from './resolver/resolver';
-import { Interpreter } from './interpreter/interpreter';
+import { Interpreter, type Output } from './interpreter/interpreter';
 import { printStmt } from './syntax/ast-printer';
 import { parse, type ParseResult } from './syntax/parser';
 import { scan } from './syntax/scanner';
@@ -12,6 +12,7 @@ import { scan } from './syntax/scanner';
 export type ExitCode = 0 | 65 | 70;
 
 export interface RunResult {
+  /** One entry per `print`; empty if the caller passed `RunOptions.output`. */
   readonly output: readonly string[];
   readonly errors: readonly string[];
   readonly exitCode: ExitCode;
@@ -19,6 +20,7 @@ export interface RunResult {
 
 export interface RunOptions {
   readonly maxCallDepth?: number;
+  readonly output?: Output;
 }
 
 function compileFailure(errors: readonly CompileError[]): RunResult {
@@ -59,7 +61,7 @@ export function run(source: string, options: RunOptions = {}): RunResult {
 
   const output: string[] = [];
   const interpreter = new Interpreter(
-    (line) => output.push(line),
+    options.output ?? ((line) => output.push(line)),
     options.maxCallDepth,
   );
   const error = interpreter.interpret(parsed.statements, resolved.locals);
