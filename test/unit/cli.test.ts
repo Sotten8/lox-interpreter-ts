@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cli } from '../../src/cli';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { cli, hasCode, writeAll } from '../../src/cli';
 
 interface Outcome {
   readonly code: number;
@@ -89,6 +89,91 @@ describe('cli', () => {
       stdout: '',
       stderr: `Cannot read file '${path}'.\n`,
     });
+  });
+});
+
+describe('cli: output while the program runs', () => {
+  it('writes each line before the program goes on', () => {
+    vi.useFakeTimers({ now: 0 });
+    const written: string[] = [];
+
+    cli(
+      [scriptWith('print clock();\nprint clock();')],
+      (text) => {
+        written.push(text);
+        vi.advanceTimersByTime(3000);
+      },
+      () => {},
+    );
+    vi.useRealTimers();
+
+    expect(written).toEqual(['0\n', '3\n']);
+  });
+});
+
+const failure = (code: string): Error =>
+  Object.assign(new Error(code), { code });
+
+describe('cli: writeAll', () => {
+  const writtenInPieces = (text: string, size: number): string => {
+    const pieces: Uint8Array[] = [];
+    writeAll((bytes) => {
+      const piece = bytes.slice(0, size);
+      pieces.push(piece);
+      return piece.length;
+    }, text);
+    return Buffer.concat(pieces).toString('utf8');
+  };
+
+  it.each([1, 3, 100])(
+    'writes the whole text when one call takes %i bytes',
+    (size) => {
+      expect(writtenInPieces('мова Lox ✓\n', size)).toBe('мова Lox ✓\n');
+    },
+  );
+
+  it('does not call the writer for an empty text', () => {
+    const write = vi.fn(() => 0);
+
+    writeAll(write, '');
+
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('tries again when the stream is not ready', () => {
+    const write = vi
+      .fn((bytes: Uint8Array) => bytes.length)
+      .mockImplementationOnce(() => {
+        throw failure('EAGAIN');
+      });
+
+    writeAll(write, 'ready');
+
+    expect(
+      write.mock.calls.map(([bytes]) => String(Buffer.from(bytes))),
+    ).toEqual(['ready', 'ready']);
+  });
+
+  it('passes on every other error of the writer', () => {
+    const broken = failure('EPIPE');
+
+    expect(() =>
+      writeAll(() => {
+        throw broken;
+      }, 'lost'),
+    ).toThrow(broken);
+  });
+});
+
+describe('cli: hasCode', () => {
+  it.each([
+    ['an error with the code', failure('EPIPE'), true],
+    ['an error with another code', failure('EAGAIN'), false],
+    ['an error without a code', new Error('EPIPE'), false],
+    ['a value that is not an error', { code: 'EPIPE' }, false],
+    ['nothing', undefined, false],
+  ])('recognizes %s', (_, error, expected) => {
+    expect(hasCode(error, 'EPIPE')).toBe(expected);
   });
 });
 

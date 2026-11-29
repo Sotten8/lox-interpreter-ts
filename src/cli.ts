@@ -3,6 +3,25 @@ import { printAst, run } from './run';
 
 export type Write = (text: string) => void;
 
+export type WriteBytes = (bytes: Uint8Array) => number;
+
+export function writeAll(write: WriteBytes, text: string): void {
+  let rest: Uint8Array = Buffer.from(text);
+  while (rest.length > 0) {
+    try {
+      rest = rest.subarray(write(rest));
+    } catch (error) {
+      if (!hasCode(error, 'EAGAIN')) {
+        throw error;
+      }
+    }
+  }
+}
+
+export function hasCode(error: unknown, code: string): boolean {
+  return error instanceof Error && 'code' in error && error.code === code;
+}
+
 export function cli(
   args: readonly string[],
   stdout: Write,
@@ -24,9 +43,12 @@ export function cli(
     return 66;
   }
 
-  const result = astMode ? printAst(source) : run(source);
+  const writeLine = (line: string): void => stdout(`${line}\n`);
+  const result = astMode
+    ? printAst(source)
+    : run(source, { output: writeLine });
   for (const line of result.output) {
-    stdout(`${line}\n`);
+    writeLine(line);
   }
   for (const error of result.errors) {
     stderr(`${error}\n`);
