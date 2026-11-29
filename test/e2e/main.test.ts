@@ -65,6 +65,13 @@ describe('main: exit status and streams', () => {
       '1\n',
       'Operand must be a number.\n[line 2]\n',
     ],
+    [
+      'a tree that is too tall',
+      `print 1${' + 1'.repeat(20_000)};`,
+      65,
+      '',
+      "[line 1] Error at 'print': Too much nesting.\n",
+    ],
   ])(
     'reports %s',
     (_, source, status, stdout, stderr) => {

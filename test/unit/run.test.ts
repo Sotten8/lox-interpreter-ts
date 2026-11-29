@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { printAst, run } from '../../src/run';
-import { MAX_NESTING } from '../../src/syntax/parser';
+import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 
 describe('run', () => {
   it('prints the output of the program and exits with 0', () => {
@@ -270,6 +270,73 @@ describe('run: nesting limit', () => {
   ])('runs %s nested up to the limit', (_, source) => {
     expect(run(source)).toEqual({ output: ['7'], errors: [], exitCode: 0 });
   });
+});
+
+describe('run: height of the tree', () => {
+  const nestedChains = (levels: number, length: number): string => {
+    let expression = '2';
+    for (let level = 0; level < levels; level += 1) {
+      const chains = ['/', '-', '>=', '!=', 'and', 'or']
+        .map((operator) => ` ${operator} 2`.repeat(length))
+        .join('');
+      expression = `(${expression})${chains}`;
+    }
+    return `print ${expression};`;
+  };
+
+  it.each([
+    ['run', run],
+    ['printAst', printAst],
+  ])('makes %s reject chains nested in one another', (_, entry) => {
+    expect(entry(nestedChains(60, 40))).toEqual({
+      output: [],
+      errors: ["[line 1] Error at 'print': Too much nesting."],
+      exitCode: 65,
+    });
+  });
+
+  const n = MAX_TREE_HEIGHT - 2;
+  const blocks = MAX_NESTING - 1;
+
+  const TALLEST: [string, string, string][] = [
+    ['a sum', `print 1${' + 1'.repeat(n)};`, String(n + 1)],
+    ['a logical chain', `print nil${' or nil'.repeat(n - 1)} or 7;`, '7'],
+    [
+      'a chain of calls',
+      `fun again() { return again; }\nagain${'()'.repeat(n)};\nprint 7;`,
+      '7',
+    ],
+    [
+      'a chain of properties',
+      `class Node {} var node = Node(); node.next = node;\nnode${'.next'.repeat(n - 1)}.last = 7;\nprint node.last;`,
+      '7',
+    ],
+    [
+      'a chain of else if branches',
+      `${'if (false) print 0; else '.repeat(n)}print 7;`,
+      '7',
+    ],
+    [
+      'a sum inside the deepest blocks',
+      `${'{'.repeat(blocks)}print 1${' + 1'.repeat(n - blocks)};${'}'.repeat(blocks)}`,
+      String(n - blocks + 1),
+    ],
+  ];
+
+  it.each(TALLEST)('runs %s as tall as the limit', (_, source, printed) => {
+    expect(run(source)).toEqual({
+      output: [printed],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it.each(TALLEST)(
+    'prints the tree of %s as tall as the limit',
+    (_, source) => {
+      expect(printAst(source).exitCode).toBe(0);
+    },
+  );
 });
 
 describe('printAst', () => {
