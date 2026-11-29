@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { printAst, run } from '../../src/run';
-import { MAX_NESTING } from '../../src/syntax/parser';
+import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 
 describe('run', () => {
   it('prints the output of the program and exits with 0', () => {
@@ -157,6 +157,74 @@ describe('run: call depth', () => {
       exitCode: 70,
     });
   });
+
+  it('stops a class whose init creates the class again', () => {
+    expect(run('class Mirror {\n  init() { Mirror(); }\n}\nMirror();')).toEqual(
+      {
+        output: [],
+        errors: ['Stack overflow.\n[line 2]'],
+        exitCode: 70,
+      },
+    );
+  });
+
+  const PATHS: [string, (n: number) => string][] = [
+    ['functions', recursion],
+    [
+      'methods',
+      (n) =>
+        `class A { m(n) { if (n > 0) this.m(n - 1); } } var a = A(); a.m(${n});`,
+    ],
+    [
+      'initializers',
+      (n) => `class A { init(n) { if (n > 0) A(n - 1); } } A(${n});`,
+    ],
+    [
+      'inherited initializers',
+      (n) =>
+        `class A { init(n) { if (n > 0) B(n - 1); } } class B < A {} B(${n});`,
+    ],
+    [
+      'init called as a method',
+      (n) =>
+        `class A { init(n) { if (n > 0) this.init(n - 1); } } A(0).init(${n});`,
+    ],
+  ];
+
+  it.each(PATHS)('allows %s nested up to the limit', (_, program) => {
+    expect(run(program(2), { maxCallDepth: 3 })).toEqual({
+      output: [],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it.each(PATHS)('limits the depth of %s', (_, program) => {
+    expect(run(program(3), { maxCallDepth: 3 })).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 1]'],
+      exitCode: 70,
+    });
+  });
+
+  it.each([
+    [
+      'a built-in function',
+      'fun f() { return clock() > 0; } print f();',
+      'true',
+    ],
+    [
+      'a class without init',
+      'class Box {} fun f() { return Box(); } print f();',
+      'Box instance',
+    ],
+  ])('does not count %s as a nested call', (_, source, printed) => {
+    expect(run(source, { maxCallDepth: 1 })).toEqual({
+      output: [printed],
+      errors: [],
+      exitCode: 0,
+    });
+  });
 });
 
 describe('run: edge cases', () => {
@@ -189,6 +257,19 @@ describe('run: limits of the JavaScript engine', () => {
     ).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 2]'],
+      exitCode: 70,
+    });
+  });
+
+  it('reports a JavaScript stack overflow inside init as Stack overflow', () => {
+    expect(
+      run(
+        'class A {\n  init(n) {\n    if (n > 0) A(n - 1);\n  }\n}\nA(1000000);',
+        { maxCallDepth: 1_000_000 },
+      ),
+    ).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 3]'],
       exitCode: 70,
     });
   });
@@ -270,6 +351,73 @@ describe('run: nesting limit', () => {
   ])('runs %s nested up to the limit', (_, source) => {
     expect(run(source)).toEqual({ output: ['7'], errors: [], exitCode: 0 });
   });
+});
+
+describe('run: height of the tree', () => {
+  const nestedChains = (levels: number, length: number): string => {
+    let expression = '2';
+    for (let level = 0; level < levels; level += 1) {
+      const chains = ['/', '-', '>=', '!=', 'and', 'or']
+        .map((operator) => ` ${operator} 2`.repeat(length))
+        .join('');
+      expression = `(${expression})${chains}`;
+    }
+    return `print ${expression};`;
+  };
+
+  it.each([
+    ['run', run],
+    ['printAst', printAst],
+  ])('makes %s reject chains nested in one another', (_, entry) => {
+    expect(entry(nestedChains(60, 40))).toEqual({
+      output: [],
+      errors: ["[line 1] Error at 'print': Too much nesting."],
+      exitCode: 65,
+    });
+  });
+
+  const n = MAX_TREE_HEIGHT - 2;
+  const blocks = MAX_NESTING - 1;
+
+  const TALLEST: [string, string, string][] = [
+    ['a sum', `print 1${' + 1'.repeat(n)};`, String(n + 1)],
+    ['a logical chain', `print nil${' or nil'.repeat(n - 1)} or 7;`, '7'],
+    [
+      'a chain of calls',
+      `fun again() { return again; }\nagain${'()'.repeat(n)};\nprint 7;`,
+      '7',
+    ],
+    [
+      'a chain of properties',
+      `class Node {} var node = Node(); node.next = node;\nnode${'.next'.repeat(n - 1)}.last = 7;\nprint node.last;`,
+      '7',
+    ],
+    [
+      'a chain of else if branches',
+      `${'if (false) print 0; else '.repeat(n)}print 7;`,
+      '7',
+    ],
+    [
+      'a sum inside the deepest blocks',
+      `${'{'.repeat(blocks)}print 1${' + 1'.repeat(n - blocks)};${'}'.repeat(blocks)}`,
+      String(n - blocks + 1),
+    ],
+  ];
+
+  it.each(TALLEST)('runs %s as tall as the limit', (_, source, printed) => {
+    expect(run(source)).toEqual({
+      output: [printed],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it.each(TALLEST)(
+    'prints the tree of %s as tall as the limit',
+    (_, source) => {
+      expect(printAst(source).exitCode).toBe(0);
+    },
+  );
 });
 
 describe('printAst', () => {

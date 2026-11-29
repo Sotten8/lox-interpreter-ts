@@ -38,9 +38,13 @@ export class LoxClass extends LoxCallable {
     return undefined;
   }
 
-  call(interpreter: Interpreter, args: readonly LoxValue[]): LoxValue {
+  call(
+    interpreter: Interpreter,
+    args: readonly LoxValue[],
+    line: number,
+  ): LoxValue {
     const instance = new LoxInstance(this);
-    this.findMethod('init')?.bind(instance).call(interpreter, args);
+    this.findMethod('init')?.bind(instance).call(interpreter, args, line);
     return instance;
   }
 

@@ -39,14 +39,14 @@ describe('LoxClass', () => {
   });
 
   it('creates an instance', () => {
-    expect(new LoxClass('Box').call(interpreter, [])).toBeInstanceOf(
+    expect(new LoxClass('Box').call(interpreter, [], 1)).toBeInstanceOf(
       LoxInstance,
     );
   });
 
   it('creates an instance that refers to this class', () => {
     const loxClass = new LoxClass('Box');
-    const instance = loxClass.call(interpreter, []) as LoxInstance;
+    const instance = loxClass.call(interpreter, [], 1) as LoxInstance;
 
     expect(instance.loxClass).toBe(loxClass);
   });
@@ -54,8 +54,8 @@ describe('LoxClass', () => {
   it('creates a different instance on every call', () => {
     const loxClass = new LoxClass('Box');
 
-    expect(loxClass.call(interpreter, [])).not.toBe(
-      loxClass.call(interpreter, []),
+    expect(loxClass.call(interpreter, [], 1)).not.toBe(
+      loxClass.call(interpreter, [], 1),
     );
   });
 });
@@ -173,7 +173,7 @@ describe('LoxClass init', () => {
 
   it('creates an instance of the class when it has init', () => {
     const loxClass = classWith(['init', initializer()]);
-    const instance = loxClass.call(interpreter, []) as LoxInstance;
+    const instance = loxClass.call(interpreter, [], 1) as LoxInstance;
 
     expect(instance.loxClass).toBe(loxClass);
   });
@@ -182,7 +182,7 @@ describe('LoxClass init', () => {
     const instance = new LoxInstance(classWith(['init', initializer()]));
     const bound = instance.get(identifier('init')) as LoxFunction;
 
-    expect(bound.call(interpreter, [])).toBe(instance);
+    expect(bound.call(interpreter, [], 1)).toBe(instance);
   });
 });
 
@@ -235,7 +235,7 @@ describe('LoxClass inheritance', () => {
 
   it('creates an instance of the subclass with an inherited init', () => {
     const sub = subclassOf(classWith(['init', initializer()]));
-    const instance = sub.call(interpreter, []) as LoxInstance;
+    const instance = sub.call(interpreter, [], 1) as LoxInstance;
 
     expect(instance.loxClass).toBe(sub);
   });
@@ -286,7 +286,7 @@ describe('LoxInstance methods', () => {
     const instance = new LoxInstance(classWith(['m', methodNamed('m')]));
     const bound = instance.get(identifier('m')) as LoxFunction;
 
-    expect(bound.call(interpreter, [])).toBeNull();
+    expect(bound.call(interpreter, [], 1)).toBeNull();
   });
 
   it('reports a name that is neither a field nor a method', () => {

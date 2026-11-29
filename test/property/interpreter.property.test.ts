@@ -1,9 +1,10 @@
 import fc from 'fast-check';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { resolve } from '../../src/resolver/resolver';
 import { Interpreter } from '../../src/interpreter/interpreter';
+import { run } from '../../src/run';
 import { stringify } from '../../src/runtime/values';
-import { parse } from '../../src/syntax/parser';
+import { MAX_TREE_HEIGHT, parse } from '../../src/syntax/parser';
 import { scan } from '../../src/syntax/scanner';
 
 const OPERATORS = ['+', '-', '*', '/'] as const;
@@ -29,14 +30,21 @@ const withParentheses = (node: Tree): string =>
     ? String(node)
     : `(${withParentheses(node.left)} ${node.op} ${withParentheses(node.right)})`;
 
-const flat = fc
-  .tuple(
-    number,
-    fc.array(fc.tuple(operator, number), { minLength: 1, maxLength: 8 }),
-  )
-  .map(([first, rest]) =>
-    [String(first), ...rest.map(([op, value]) => `${op} ${value}`)].join(' '),
-  );
+const chain = (constraints: fc.ArrayConstraints): fc.Arbitrary<string> =>
+  fc
+    .tuple(number, fc.array(fc.tuple(operator, number), constraints))
+    .map(([first, rest]) =>
+      [String(first), ...rest.map(([op, value]) => `${op} ${value}`)].join(' '),
+    );
+
+const flat = chain({ minLength: 1, maxLength: 8 });
+
+const MOST_OPERATORS = MAX_TREE_HEIGHT - 2;
+
+const long = chain({ minLength: 1, maxLength: MOST_OPERATORS, size: 'max' });
+
+const operatorsIn = (expression: string): number =>
+  (expression.split(' ').length - 1) / 2;
 
 const loxOutput = (expression: string): string[] => {
   const lines: string[] = [];
@@ -62,6 +70,25 @@ describe('interpret: properties', () => {
         return actual.length === 1 && actual[0] === expected[0];
       }),
       { numRuns: 1000 },
+    );
+  });
+
+  it('generates chains close to the tree height limit', () => {
+    const longest = Math.max(...fc.sample(long, 1000).map(operatorsIn));
+
+    expect(longest).toBeGreaterThan(MOST_OPERATORS - 20);
+  });
+
+  it('matches JavaScript on chains up to the tree height limit', () => {
+    fc.assert(
+      fc.property(long, (expression) => {
+        expect(run(`print ${expression};`)).toEqual({
+          output: javaScriptResult(expression),
+          errors: [],
+          exitCode: 0,
+        });
+      }),
+      { numRuns: 100, examples: [[`1${' - 1'.repeat(MOST_OPERATORS)}`]] },
     );
   });
 

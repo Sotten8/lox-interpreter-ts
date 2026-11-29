@@ -187,6 +187,23 @@ export class Interpreter {
     }
   }
 
+  withFrame<T>(line: number, body: () => T): T {
+    if (this.callDepth >= this.maxCallDepth) {
+      throw new RuntimeError(line, 'Stack overflow.');
+    }
+    this.callDepth++;
+    try {
+      return body();
+    } catch (error) {
+      if (error instanceof RangeError) {
+        throw new RuntimeError(line, 'Stack overflow.');
+      }
+      throw error;
+    } finally {
+      this.callDepth--;
+    }
+  }
+
   executeBlock(statements: readonly Stmt[], environment: Environment): void {
     const previous = this.environment;
     try {
@@ -299,20 +316,7 @@ export class Interpreter {
         `Expected ${callee.arity} arguments but got ${args.length}.`,
       );
     }
-    if (this.callDepth >= this.maxCallDepth) {
-      throw new RuntimeError(expr.paren.line, 'Stack overflow.');
-    }
-    this.callDepth++;
-    try {
-      return callee.call(this, args);
-    } catch (error) {
-      if (error instanceof RangeError) {
-        throw new RuntimeError(expr.paren.line, 'Stack overflow.');
-      }
-      throw error;
-    } finally {
-      this.callDepth--;
-    }
+    return callee.call(this, args, expr.paren.line);
   }
 
   private evaluateUnary(expr: UnaryExpr): LoxValue {
