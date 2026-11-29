@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { printAst, run } from '../../src/run';
 import { MAX_NESTING } from '../../src/syntax/parser';
 
@@ -68,6 +68,54 @@ describe('run', () => {
       errors: ['Operand must be a number.\n[line 2]'],
       exitCode: 70,
     });
+  });
+});
+
+describe('run: output option', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const runWithOutput = (source: string) => {
+    const received: string[] = [];
+    const result = run(source, { output: (text) => received.push(text) });
+    return { received, result };
+  };
+
+  it('passes every printed value to the function and collects nothing', () => {
+    expect(runWithOutput('print "a\nb"; print 2 * 3;')).toEqual({
+      received: ['a\nb', '6'],
+      result: { output: [], errors: [], exitCode: 0 },
+    });
+  });
+
+  it('calls the function before the program goes on', () => {
+    vi.useFakeTimers({ now: 0 });
+    const received: string[] = [];
+
+    run('print clock(); print clock();', {
+      output: (text) => {
+        received.push(text);
+        vi.advanceTimersByTime(2000);
+      },
+    });
+
+    expect(received).toEqual(['0', '2']);
+  });
+
+  it('passes the values printed before a runtime error', () => {
+    expect(runWithOutput('print "once";\nprint missing;')).toEqual({
+      received: ['once'],
+      result: {
+        output: [],
+        errors: ["Undefined variable 'missing'.\n[line 2]"],
+        exitCode: 70,
+      },
+    });
+  });
+
+  it('does not call the function after a compile error', () => {
+    expect(runWithOutput('print "never";\nreturn;').received).toEqual([]);
   });
 });
 
