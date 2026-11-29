@@ -1,6 +1,7 @@
-import type { Expr, FunctionStmt, Stmt, VariableExpr } from './ast';
+import type { Expr, FunctionStmt, IfStmt, Stmt, VariableExpr } from './ast';
 import { compileErrorAt, type CompileError } from '../common/errors';
 import type { Token, TokenType } from './token';
+import { isTallerThan } from './tree-height';
 
 export interface ParseResult {
   readonly statements: readonly Stmt[];
@@ -12,6 +13,10 @@ class ParseError extends Error {}
 class NestingError extends Error {}
 
 export const MAX_NESTING = 100;
+
+export const MAX_TREE_HEIGHT = 1200;
+
+type OpenIfStmt = { -readonly [Key in keyof IfStmt]: IfStmt[Key] };
 
 const STATEMENT_KEYWORDS: ReadonlySet<TokenType> = new Set<TokenType>([
   'CLASS',
@@ -38,8 +43,14 @@ class Parser {
     const statements: Stmt[] = [];
     try {
       while (!this.isAtEnd()) {
+        const start = this.peek();
         const statement = this.declaration();
-        if (statement !== null) {
+        if (statement === null) {
+          continue;
+        }
+        if (isTallerThan(statement, MAX_TREE_HEIGHT)) {
+          this.error(start, 'Too much nesting.');
+        } else {
           statements.push(statement);
         }
       }
@@ -151,12 +162,26 @@ class Parser {
   }
 
   private ifStatement(): Stmt {
+    const first = this.ifBranch();
+    let last = first;
+    while (this.match('ELSE')) {
+      if (!this.match('IF')) {
+        last.elseBranch = this.innerStatement();
+        break;
+      }
+      const next = this.ifBranch();
+      last.elseBranch = next;
+      last = next;
+    }
+    return first;
+  }
+
+  private ifBranch(): OpenIfStmt {
     this.consume('LEFT_PAREN', "Expect '(' after 'if'.");
     const condition = this.expression();
     this.consume('RIGHT_PAREN', "Expect ')' after if condition.");
     const thenBranch = this.innerStatement();
-    const elseBranch = this.match('ELSE') ? this.innerStatement() : null;
-    return { kind: 'if', condition, thenBranch, elseBranch };
+    return { kind: 'if', condition, thenBranch, elseBranch: null };
   }
 
   private whileStatement(): Stmt {
@@ -280,18 +305,12 @@ class Parser {
     kind: 'binary' | 'logical' = 'binary',
   ): Expr {
     let expr = operand();
-    const depth = this.depth;
-    try {
-      while (this.match(...operators)) {
-        this.deepen();
-        const operator = this.previous();
-        const right = operand();
-        expr = { kind, left: expr, operator, right };
-      }
-      return expr;
-    } finally {
-      this.depth = depth;
+    while (this.match(...operators)) {
+      const operator = this.previous();
+      const right = operand();
+      expr = { kind, left: expr, operator, right };
     }
+    return expr;
   }
 
   private unary(): Expr {
@@ -305,31 +324,24 @@ class Parser {
 
   private call(): Expr {
     let expr = this.primary();
-    const depth = this.depth;
-    try {
-      while (true) {
-        if (this.match('LEFT_PAREN')) {
-          this.deepen();
-          expr = this.finishCall(expr);
-        } else if (this.match('DOT')) {
-          this.deepen();
-          const name = this.consume(
-            'IDENTIFIER',
-            "Expect property name after '.'.",
-          );
-          expr = { kind: 'get', object: expr, name };
-        } else {
-          return expr;
-        }
+    while (true) {
+      if (this.match('LEFT_PAREN')) {
+        expr = this.finishCall(expr);
+      } else if (this.match('DOT')) {
+        const name = this.consume(
+          'IDENTIFIER',
+          "Expect property name after '.'.",
+        );
+        expr = { kind: 'get', object: expr, name };
+      } else {
+        return expr;
       }
-    } finally {
-      this.depth = depth;
     }
   }
 
   private finishCall(callee: Expr): Expr {
     const args = this.commaSeparated(
-      () => this.expression(),
+      () => this.nested(() => this.expression()),
       "Can't have more than 255 arguments.",
     );
     const paren = this.consume('RIGHT_PAREN', "Expect ')' after arguments.");
@@ -386,21 +398,16 @@ class Parser {
   }
 
   private nested<T>(parse: () => T): T {
-    const depth = this.depth;
-    this.deepen();
-    try {
-      return parse();
-    } finally {
-      this.depth = depth;
-    }
-  }
-
-  private deepen(): void {
     if (this.depth >= MAX_NESTING) {
       this.errors.push(compileErrorAt(this.peek(), 'Too much nesting.'));
       throw new NestingError();
     }
     this.depth++;
+    try {
+      return parse();
+    } finally {
+      this.depth--;
+    }
   }
 
   private match(...types: readonly TokenType[]): boolean {

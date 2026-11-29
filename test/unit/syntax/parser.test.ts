@@ -3,6 +3,7 @@ import { formatCompileError } from '../../../src/common/errors';
 import { printStmt } from '../../../src/syntax/ast-printer';
 import {
   MAX_NESTING,
+  MAX_TREE_HEIGHT,
   parse,
   type ParseResult,
 } from '../../../src/syntax/parser';
@@ -631,14 +632,9 @@ describe('parse: nesting limit', () => {
     ['parentheses', parens],
     ['unary operators', (n) => `print ${'-'.repeat(n)}1;`],
     ['assignments', (n) => `${'a = '.repeat(n)}1;`],
-    ['binary operators', (n) => `print 1${' * 2'.repeat(n)};`],
-    ['logical operators', (n) => `print a${' and b'.repeat(n)};`],
-    ['calls', (n) => `f${'()'.repeat(n)};`],
     ['arguments', (n) => `${'f('.repeat(n)}1${')'.repeat(n)};`],
-    ['property accesses', (n) => `a${'.b'.repeat(n)};`],
     ['blocks', (n) => `${'{'.repeat(n)}print 1;${'}'.repeat(n)}`],
     ['if statements', (n) => `${'if (a) '.repeat(n)}print 1;`],
-    ['else branches', (n) => `${'if (a) print 0; else '.repeat(n)}print 1;`],
     ['while loops', (n) => `${'while (a) '.repeat(n)}print 1;`],
     ['for loops', (n) => `${'for (;;) '.repeat(n)}print 1;`],
     ['functions', (n) => `${'fun f() {'.repeat(n)}${'}'.repeat(n)}`],
@@ -711,6 +707,67 @@ describe('parse: nesting limit', () => {
 
   it('keeps the statements before too much nesting', () => {
     expect(trees(`print 1; ${parens(MAX_NESTING + 1)}`)).toEqual(['(print 1)']);
+  });
+
+  it('counts an else branch that is not another if', () => {
+    expect(errorsOf(`if (a) 1; else ${parens(MAX_NESTING)}`)).toEqual([
+      TOO_DEEP,
+    ]);
+  });
+});
+
+describe('parse: height of the tree', () => {
+  const CHAINS: [string, (n: number) => string][] = [
+    ['binary operators', (n) => `print 1${' * 2'.repeat(n)};`],
+    ['logical operators', (n) => `print a${' and b'.repeat(n)};`],
+    ['calls', (n) => `f${'()'.repeat(n)};`],
+    ['property accesses', (n) => `a${'.b'.repeat(n)};`],
+    ['else if branches', (n) => `${'if (a) 0; else '.repeat(n)}print 1;`],
+  ];
+
+  const longest = MAX_TREE_HEIGHT - 2;
+  const tall = `print 1${' + 1'.repeat(longest + 1)};`;
+
+  it.each(CHAINS)('allows %s chained up to the limit', (_, make) => {
+    expect(errorsOf(make(longest))).toEqual([]);
+  });
+
+  it.each(CHAINS)('rejects %s chained over the limit', (_, make) => {
+    expect(errorsOf(make(longest + 1))).toEqual([
+      expect.stringMatching(/Too much nesting\.$/),
+    ]);
+  });
+
+  it('reports a tall tree at the first token of its statement', () => {
+    expect(errorsOf(`print 1;\n${tall}`)).toEqual([
+      "[line 2] Error at 'print': Too much nesting.",
+    ]);
+  });
+
+  it('goes on parsing after a tall tree', () => {
+    expect(errorsOf(`${tall}\nprint ;`)).toEqual([
+      "[line 1] Error at 'print': Too much nesting.",
+      "[line 2] Error at ';': Expect expression.",
+    ]);
+  });
+
+  it('leaves a tall tree out of the statements', () => {
+    expect(trees(`${tall} print 2;`)).toEqual(['(print 2)']);
+  });
+
+  it('adds up chains that sit inside one another', () => {
+    const half = MAX_TREE_HEIGHT / 2;
+    const inner = `(1${' * 1'.repeat(half)})`;
+
+    expect(errorsOf(`print ${inner}${' + 1'.repeat(half)};`)).toEqual([
+      "[line 1] Error at 'print': Too much nesting.",
+    ]);
+  });
+
+  it('reports a tree far over the limit', () => {
+    expect(errorsOf(`a${'.b'.repeat(20_000)};`)).toEqual([
+      "[line 1] Error at 'a': Too much nesting.",
+    ]);
   });
 });
 
