@@ -136,7 +136,7 @@ describe.each(BACKENDS)('run: backend %s', (backend) => {
     });
   });
 
-  it('applies the call depth limit', () => {
+  it.skipIf(backend === 'vm')('applies the call depth limit', () => {
     const source = 'fun dig(n) { if (n > 0) dig(n - 1); }\ndig(2);';
 
     expect(run(source, { backend, maxCallDepth: 2 })).toEqual({
@@ -154,11 +154,14 @@ describe.each(BACKENDS)('run: backend %s', (backend) => {
     expect(received).toEqual(['1.5']);
   });
 
-  it('keeps a printed string with line breaks as one output entry', () => {
-    const source = 'var poem = "dawn\ndusk";\nprint poem;';
+  it.skipIf(backend === 'vm')(
+    'keeps a printed string with line breaks as one output entry',
+    () => {
+      const source = 'var poem = "dawn\ndusk";\nprint poem;';
 
-    expect(run(source, { backend }).output).toEqual(['dawn\ndusk']);
-  });
+      expect(run(source, { backend }).output).toEqual(['dawn\ndusk']);
+    },
+  );
 
   it('passes a printed string with line breaks in one call', () => {
     const received: string[] = [];

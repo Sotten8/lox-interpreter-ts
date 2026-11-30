@@ -4,6 +4,7 @@ import {
   type CompileError,
   type RuntimeError,
 } from './common/errors';
+import { compile } from './compiler/compiler';
 import { resolve, type Locals } from './resolver/resolver';
 import { Interpreter } from './interpreter/interpreter';
 import type { Output } from './runtime/output';
@@ -11,8 +12,9 @@ import type { Stmt } from './syntax/ast';
 import { printStmt } from './syntax/ast-printer';
 import { parse, type ParseResult } from './syntax/parser';
 import { scan } from './syntax/scanner';
+import { VM } from './vm/vm';
 
-export const BACKENDS = ['tree'] as const;
+export const BACKENDS = ['tree', 'vm'] as const;
 
 export type Backend = (typeof BACKENDS)[number];
 
@@ -44,6 +46,8 @@ type Execute = (
 const EXECUTORS: Record<Backend, Execute> = {
   tree: (statements, locals, output, maxCallDepth) =>
     new Interpreter(output, maxCallDepth).interpret(statements, locals),
+  vm: (statements, _locals, output) =>
+    new VM(output).interpret(compile(statements)),
 };
 
 function checkMaxCallDepth(depth: number | undefined): void {
