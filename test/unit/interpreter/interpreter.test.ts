@@ -1308,6 +1308,12 @@ describe('interpret: super', () => {
     ).toBe("Undefined property 'missing'.\n[line 4]");
   });
 
+  it('fails loudly when this was not resolved', () => {
+    expect(() => execute('this;')).toThrow(
+      "Resolver bug: 'this' is not resolved.",
+    );
+  });
+
   it('fails loudly when super was not resolved', () => {
     expect(() => execute('super.m;')).toThrow(
       "Resolver bug: 'super' is not resolved.",

@@ -1,5 +1,6 @@
 import { RuntimeError } from '../common/errors';
 import type { Token } from '../syntax/token';
+import { INIT_NAME } from '../syntax/reserved-names';
 import { LoxCallable, type LoxFunction } from './callable';
 import type { Interpreter } from './interpreter';
 import type { LoxValue } from '../runtime/values';
@@ -22,7 +23,7 @@ export class LoxClass extends LoxCallable {
   }
 
   get arity(): number {
-    return this.findMethod('init')?.arity ?? 0;
+    return this.findMethod(INIT_NAME)?.arity ?? 0;
   }
 
   findMethod(name: string): LoxFunction | undefined {
@@ -45,7 +46,7 @@ export class LoxClass extends LoxCallable {
     line: number,
   ): LoxValue {
     const instance = new LoxInstance(this);
-    this.findMethod('init')?.bind(instance).call(interpreter, args, line);
+    this.findMethod(INIT_NAME)?.bind(instance).call(interpreter, args, line);
     return instance;
   }
 }

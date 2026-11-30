@@ -1,4 +1,5 @@
 import type { FunctionStmt } from '../syntax/ast';
+import { THIS_NAME } from '../syntax/reserved-names';
 import { Environment } from './environment';
 import type { Interpreter } from './interpreter';
 import type { LoxInstance } from './lox-class';
@@ -71,7 +72,7 @@ export class LoxFunction extends LoxCallable {
 
   bind(instance: LoxInstance): LoxFunction {
     const environment = new Environment(this.closure);
-    environment.define('this', instance);
+    environment.define(THIS_NAME, instance);
     return new LoxFunction(this.declaration, environment, this.isInitializer);
   }
 
@@ -94,7 +95,7 @@ export class LoxFunction extends LoxCallable {
         }
         result = error.value;
       }
-      return this.isInitializer ? this.closure.getAt(0, 'this') : result;
+      return this.isInitializer ? this.closure.getAt(0, THIS_NAME) : result;
     });
   }
 }

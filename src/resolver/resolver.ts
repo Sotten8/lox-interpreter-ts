@@ -8,6 +8,7 @@ import type {
   VariableExpr,
 } from '../syntax/ast';
 import type { Token } from '../syntax/token';
+import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { compileErrorAt, type CompileError } from '../common/errors';
 import { assertNever } from '../common/assert-never';
 
@@ -91,13 +92,13 @@ class Resolver {
             );
           }
           this.resolveExpression(stmt.superclass);
-          this.beginScope().set('super', true);
+          this.beginScope().set(SUPER_NAME, true);
         }
-        this.beginScope().set('this', true);
+        this.beginScope().set(THIS_NAME, true);
         for (const method of stmt.methods) {
           this.resolveFunction(
             method,
-            method.name.lexeme === 'init' ? 'initializer' : 'method',
+            method.name.lexeme === INIT_NAME ? 'initializer' : 'method',
           );
         }
         this.endScope();
@@ -172,7 +173,7 @@ class Resolver {
           this.report(expr.keyword, "Can't use 'this' outside of a class.");
           return;
         }
-        this.resolveLocal(expr, 'this');
+        this.resolveLocal(expr, THIS_NAME);
         return;
       case 'super':
         if (this.currentClass === 'none') {
@@ -183,7 +184,7 @@ class Resolver {
             "Can't use 'super' in a class with no superclass.",
           );
         }
-        this.resolveLocal(expr, 'super');
+        this.resolveLocal(expr, SUPER_NAME);
         return;
       default:
         return assertNever(expr);

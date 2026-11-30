@@ -14,6 +14,7 @@ import type {
 } from '../syntax/ast';
 import type { Locals } from '../resolver/resolver';
 import type { Token, TokenType } from '../syntax/token';
+import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
 import { NATIVE_FUNCTIONS } from '../runtime/natives';
 import {
@@ -141,13 +142,13 @@ export class Interpreter {
         let closure = this.environment;
         if (superclass !== null) {
           closure = new Environment(this.environment);
-          closure.define('super', superclass);
+          closure.define(SUPER_NAME, superclass);
         }
         const methods = new Map<string, LoxFunction>();
         for (const method of stmt.methods) {
           methods.set(
             method.name.lexeme,
-            new LoxFunction(method, closure, method.name.lexeme === 'init'),
+            new LoxFunction(method, closure, method.name.lexeme === INIT_NAME),
           );
         }
         this.environment.define(
@@ -217,7 +218,7 @@ export class Interpreter {
       case 'set':
         return this.evaluateSet(expr);
       case 'this':
-        return this.lookUpVariable(expr.keyword, expr);
+        return this.evaluateThis(expr);
       case 'super':
         return this.evaluateSuper(expr);
       default:
@@ -225,13 +226,24 @@ export class Interpreter {
     }
   }
 
+  private evaluateThis(expr: ThisExpr): LoxValue {
+    const distance = this.locals.get(expr);
+    if (distance === undefined) {
+      throw new Error("Resolver bug: 'this' is not resolved.");
+    }
+    return this.environment.getAt(distance, THIS_NAME);
+  }
+
   private evaluateSuper(expr: SuperExpr): LoxValue {
     const distance = this.locals.get(expr);
     if (distance === undefined) {
       throw new Error("Resolver bug: 'super' is not resolved.");
     }
-    const superclass = this.environment.getAt(distance, 'super') as LoxClass;
-    const object = this.environment.getAt(distance - 1, 'this') as LoxInstance;
+    const superclass = this.environment.getAt(distance, SUPER_NAME) as LoxClass;
+    const object = this.environment.getAt(
+      distance - 1,
+      THIS_NAME,
+    ) as LoxInstance;
     const method = superclass.findMethod(expr.method.lexeme);
     if (method === undefined) {
       throw new RuntimeError(
@@ -260,7 +272,7 @@ export class Interpreter {
     return value;
   }
 
-  private lookUpVariable(name: Token, expr: VariableExpr | ThisExpr): LoxValue {
+  private lookUpVariable(name: Token, expr: VariableExpr): LoxValue {
     const distance = this.locals.get(expr);
     if (distance === undefined) {
       return this.globals.get(name);
