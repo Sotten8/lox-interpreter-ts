@@ -15,6 +15,7 @@ import type {
 import type { Locals } from '../resolver/resolver';
 import type { Token, TokenType } from '../syntax/token';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
+import { NATIVE_FUNCTIONS } from '../runtime/natives';
 import { RuntimeError } from '../common/errors';
 import { assertNever } from '../common/assert-never';
 import { Environment } from './environment';
@@ -92,10 +93,12 @@ export class Interpreter {
   constructor(output: Output, maxCallDepth: number = DEFAULT_MAX_CALL_DEPTH) {
     this.output = output;
     this.maxCallDepth = maxCallDepth;
-    this.globals.define(
-      'clock',
-      new NativeFunction(0, () => Date.now() / 1000),
-    );
+    for (const native of NATIVE_FUNCTIONS) {
+      this.globals.define(
+        native.name,
+        new NativeFunction(native.arity, native.implementation),
+      );
+    }
   }
 
   interpret(statements: readonly Stmt[], locals: Locals): RuntimeError | null {
