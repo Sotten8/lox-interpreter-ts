@@ -13,7 +13,7 @@ import type {
   VariableExpr,
 } from '../syntax/ast';
 import type { Locals } from '../resolver/resolver';
-import type { Token, TokenType } from '../syntax/token';
+import type { Token } from '../syntax/token';
 import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
 import { NATIVE_FUNCTIONS } from '../runtime/natives';
@@ -27,7 +27,6 @@ import {
   multiply,
   negate,
   subtract,
-  type BinaryOperation,
 } from '../runtime/operators';
 import { RuntimeError } from '../common/errors';
 import { assertNever } from '../common/assert-never';
@@ -42,19 +41,6 @@ import { LoxClass, LoxInstance } from './lox-class';
 
 /** Receives the text of one `print` statement; it may contain line breaks. */
 export type Output = (line: string) => void;
-
-const NUMERIC_OPERATIONS: ReadonlyMap<TokenType, BinaryOperation> = new Map<
-  TokenType,
-  BinaryOperation
->([
-  ['MINUS', subtract],
-  ['STAR', multiply],
-  ['SLASH', divide],
-  ['GREATER', greater],
-  ['GREATER_EQUAL', greaterEqual],
-  ['LESS', less],
-  ['LESS_EQUAL', lessEqual],
-]);
 
 export const DEFAULT_MAX_CALL_DEPTH = 200;
 
@@ -311,35 +297,57 @@ export class Interpreter {
 
   private evaluateUnary(expr: UnaryExpr): LoxValue {
     const right = this.evaluate(expr.right);
-    if (expr.operator.type === 'MINUS') {
-      return negate(right, expr.operator.line);
+    const { type, line } = expr.operator;
+    switch (type) {
+      case 'MINUS':
+        return negate(right, line);
+      case 'BANG':
+        return !isTruthy(right);
+      default:
+        return assertNever(type);
     }
-    return !isTruthy(right);
   }
 
   private evaluateLogical(expr: LogicalExpr): LoxValue {
     const left = this.evaluate(expr.left);
-    const decided =
-      expr.operator.type === 'OR' ? isTruthy(left) : !isTruthy(left);
-    return decided ? left : this.evaluate(expr.right);
+    const { type } = expr.operator;
+    switch (type) {
+      case 'OR':
+        return isTruthy(left) ? left : this.evaluate(expr.right);
+      case 'AND':
+        return isTruthy(left) ? this.evaluate(expr.right) : left;
+      default:
+        return assertNever(type);
+    }
   }
 
   private evaluateBinary(expr: BinaryExpr): LoxValue {
     const left = this.evaluate(expr.left);
     const right = this.evaluate(expr.right);
-    const operator = expr.operator;
-    switch (operator.type) {
+    const { type, line } = expr.operator;
+    switch (type) {
       case 'PLUS':
-        return add(left, right, operator.line);
+        return add(left, right, line);
+      case 'MINUS':
+        return subtract(left, right, line);
+      case 'STAR':
+        return multiply(left, right, line);
+      case 'SLASH':
+        return divide(left, right, line);
+      case 'GREATER':
+        return greater(left, right, line);
+      case 'GREATER_EQUAL':
+        return greaterEqual(left, right, line);
+      case 'LESS':
+        return less(left, right, line);
+      case 'LESS_EQUAL':
+        return lessEqual(left, right, line);
       case 'EQUAL_EQUAL':
         return isEqual(left, right);
       case 'BANG_EQUAL':
         return !isEqual(left, right);
+      default:
+        return assertNever(type);
     }
-    const operation = NUMERIC_OPERATIONS.get(operator.type);
-    if (operation === undefined) {
-      throw new Error(`Unknown binary operator '${operator.lexeme}'.`);
-    }
-    return operation(left, right, operator.line);
   }
 }
