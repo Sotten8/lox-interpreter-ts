@@ -72,4 +72,35 @@ describe('stringify function tests', () => {
     expect(stringify(-Infinity)).toBe('-Infinity');
     expect(stringify(NaN)).toBe('NaN');
   });
+
+  const shelf: LoxValue = { kind: 'class', name: 'Shelf' };
+
+  it.each<[string, LoxValue, string]>([
+    ['a function', { kind: 'function', name: 'sort' }, '<fn sort>'],
+    ['a built-in function', { kind: 'native' }, '<native fn>'],
+    ['a class', shelf, 'Shelf'],
+    ['an instance', { kind: 'instance', loxClass: shelf }, 'Shelf instance'],
+  ])('writes %s that no backend created', (_, value, printed) => {
+    expect(stringify(value)).toBe(printed);
+  });
+});
+
+describe('values: objects', () => {
+  const lamp: LoxValue = { kind: 'function', name: 'lamp' };
+
+  it.each<[string, LoxValue]>([
+    ['a function', lamp],
+    ['a built-in function', { kind: 'native' }],
+    ['a class', { kind: 'class', name: 'Lamp' }],
+  ])('treats %s as true', (_, value) => {
+    expect(isTruthy(value)).toBe(true);
+  });
+
+  it('equals an object to itself', () => {
+    expect(isEqual(lamp, lamp)).toBe(true);
+  });
+
+  it('does not equal two objects that look the same', () => {
+    expect(isEqual(lamp, { kind: 'function', name: 'lamp' })).toBe(false);
+  });
 });

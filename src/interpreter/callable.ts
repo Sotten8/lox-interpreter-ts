@@ -19,10 +19,10 @@ export abstract class LoxCallable {
     args: readonly LoxValue[],
     line: number,
   ): LoxValue;
-  abstract toString(): string;
 }
 
 export class NativeFunction extends LoxCallable {
+  readonly kind = 'native';
   private readonly parameterCount: number;
   private readonly implementation: (args: readonly LoxValue[]) => LoxValue;
 
@@ -42,13 +42,10 @@ export class NativeFunction extends LoxCallable {
   call(_interpreter: Interpreter, args: readonly LoxValue[]): LoxValue {
     return this.implementation(args);
   }
-
-  toString(): string {
-    return '<native fn>';
-  }
 }
 
 export class LoxFunction extends LoxCallable {
+  readonly kind = 'function';
   private readonly declaration: FunctionStmt;
   private readonly closure: Environment;
   private readonly isInitializer: boolean;
@@ -62,6 +59,10 @@ export class LoxFunction extends LoxCallable {
     this.declaration = declaration;
     this.closure = closure;
     this.isInitializer = isInitializer;
+  }
+
+  get name(): string {
+    return this.declaration.name.lexeme;
   }
 
   get arity(): number {
@@ -95,9 +96,5 @@ export class LoxFunction extends LoxCallable {
       }
       return this.isInitializer ? this.closure.getAt(0, 'this') : result;
     });
-  }
-
-  toString(): string {
-    return `<fn ${this.declaration.name.lexeme}>`;
   }
 }

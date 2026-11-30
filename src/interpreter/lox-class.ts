@@ -5,6 +5,7 @@ import type { Interpreter } from './interpreter';
 import type { LoxValue } from '../runtime/values';
 
 export class LoxClass extends LoxCallable {
+  readonly kind = 'class';
   readonly name: string;
   private readonly methods: ReadonlyMap<string, LoxFunction>;
   private readonly superclass: LoxClass | null;
@@ -47,13 +48,10 @@ export class LoxClass extends LoxCallable {
     this.findMethod('init')?.bind(instance).call(interpreter, args, line);
     return instance;
   }
-
-  toString(): string {
-    return this.name;
-  }
 }
 
 export class LoxInstance {
+  readonly kind = 'instance';
   readonly loxClass: LoxClass;
   private readonly fields = new Map<string, LoxValue>();
 
@@ -74,9 +72,5 @@ export class LoxInstance {
 
   set(name: Token, value: LoxValue): void {
     this.fields.set(name.lexeme, value);
-  }
-
-  toString(): string {
-    return `${this.loxClass.name} instance`;
   }
 }
