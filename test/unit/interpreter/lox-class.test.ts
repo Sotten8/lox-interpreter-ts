@@ -8,6 +8,7 @@ import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
 import { Interpreter } from '../../../src/interpreter/interpreter';
 import { LoxClass, LoxInstance } from '../../../src/interpreter/lox-class';
+import { stringify } from '../../../src/runtime/values';
 
 const interpreter = new Interpreter(() => undefined);
 
@@ -35,7 +36,7 @@ describe('LoxClass', () => {
   });
 
   it('is printed as its name', () => {
-    expect(new LoxClass('Box').toString()).toBe('Box');
+    expect(stringify(new LoxClass('Box'))).toBe('Box');
   });
 
   it('creates an instance', () => {
@@ -114,7 +115,7 @@ describe('LoxInstance', () => {
   });
 
   it('is printed as the name of its class and "instance"', () => {
-    expect(newInstance().toString()).toBe('Box instance');
+    expect(stringify(newInstance())).toBe('Box instance');
   });
 });
 
