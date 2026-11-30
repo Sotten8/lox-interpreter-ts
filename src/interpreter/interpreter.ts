@@ -16,6 +16,18 @@ import type { Locals } from '../resolver/resolver';
 import type { Token, TokenType } from '../syntax/token';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
 import { NATIVE_FUNCTIONS } from '../runtime/natives';
+import {
+  add,
+  divide,
+  greater,
+  greaterEqual,
+  less,
+  lessEqual,
+  multiply,
+  negate,
+  subtract,
+  type BinaryOperation,
+} from '../runtime/operators';
 import { RuntimeError } from '../common/errors';
 import { assertNever } from '../common/assert-never';
 import { Environment } from './environment';
@@ -30,55 +42,18 @@ import { LoxClass, LoxInstance } from './lox-class';
 /** Receives the text of one `print` statement; it may contain line breaks. */
 export type Output = (line: string) => void;
 
-type NumericOperation = (left: number, right: number) => LoxValue;
-
-const NUMERIC_OPERATIONS: ReadonlyMap<TokenType, NumericOperation> = new Map<
+const NUMERIC_OPERATIONS: ReadonlyMap<TokenType, BinaryOperation> = new Map<
   TokenType,
-  NumericOperation
+  BinaryOperation
 >([
-  ['MINUS', (left, right) => left - right],
-  ['STAR', (left, right) => left * right],
-  ['SLASH', (left, right) => left / right],
-  ['GREATER', (left, right) => left > right],
-  ['GREATER_EQUAL', (left, right) => left >= right],
-  ['LESS', (left, right) => left < right],
-  ['LESS_EQUAL', (left, right) => left <= right],
+  ['MINUS', subtract],
+  ['STAR', multiply],
+  ['SLASH', divide],
+  ['GREATER', greater],
+  ['GREATER_EQUAL', greaterEqual],
+  ['LESS', less],
+  ['LESS_EQUAL', lessEqual],
 ]);
-
-function numberOperand(operator: Token, operand: LoxValue): number {
-  if (typeof operand === 'number') {
-    return operand;
-  }
-  throw new RuntimeError(operator.line, 'Operand must be a number.');
-}
-
-function numberOperands(
-  operator: Token,
-  left: LoxValue,
-  right: LoxValue,
-): [number, number] {
-  if (typeof left === 'number' && typeof right === 'number') {
-    return [left, right];
-  }
-  throw new RuntimeError(operator.line, 'Operands must be numbers.');
-}
-
-function add(operator: Token, left: LoxValue, right: LoxValue): LoxValue {
-  if (typeof left === 'number' && typeof right === 'number') {
-    return left + right;
-  }
-  if (typeof left === 'string' && typeof right === 'string') {
-    try {
-      return left + right;
-    } catch {
-      throw new RuntimeError(operator.line, 'String is too long.');
-    }
-  }
-  throw new RuntimeError(
-    operator.line,
-    'Operands must be two numbers or two strings.',
-  );
-}
 
 export const DEFAULT_MAX_CALL_DEPTH = 200;
 
@@ -325,7 +300,7 @@ export class Interpreter {
   private evaluateUnary(expr: UnaryExpr): LoxValue {
     const right = this.evaluate(expr.right);
     if (expr.operator.type === 'MINUS') {
-      return -numberOperand(expr.operator, right);
+      return negate(right, expr.operator.line);
     }
     return !isTruthy(right);
   }
@@ -343,7 +318,7 @@ export class Interpreter {
     const operator = expr.operator;
     switch (operator.type) {
       case 'PLUS':
-        return add(operator, left, right);
+        return add(left, right, operator.line);
       case 'EQUAL_EQUAL':
         return isEqual(left, right);
       case 'BANG_EQUAL':
@@ -353,7 +328,6 @@ export class Interpreter {
     if (operation === undefined) {
       throw new Error(`Unknown binary operator '${operator.lexeme}'.`);
     }
-    const [leftNumber, rightNumber] = numberOperands(operator, left, right);
-    return operation(leftNumber, rightNumber);
+    return operation(left, right, operator.line);
   }
 }
