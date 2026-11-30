@@ -153,6 +153,23 @@ describe.each(BACKENDS)('run: backend %s', (backend) => {
 
     expect(received).toEqual(['1.5']);
   });
+
+  it('keeps a printed string with line breaks as one output entry', () => {
+    const source = 'var poem = "dawn\ndusk";\nprint poem;';
+
+    expect(run(source, { backend }).output).toEqual(['dawn\ndusk']);
+  });
+
+  it('passes a printed string with line breaks in one call', () => {
+    const received: string[] = [];
+
+    run('print "dawn\ndusk";', {
+      backend,
+      output: (text) => received.push(text),
+    });
+
+    expect(received).toEqual(['dawn\ndusk']);
+  });
 });
 
 describe('run: invalid call depth limit', () => {

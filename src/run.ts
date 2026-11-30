@@ -18,7 +18,10 @@ export type Backend = (typeof BACKENDS)[number];
 export type ExitCode = 0 | 65 | 70;
 
 export interface RunResult {
-  /** One entry per `print`; empty if the caller passed `RunOptions.output`. */
+  /**
+   * One entry per `print`, possibly with line breaks; empty if the caller
+   * passed `RunOptions.output`.
+   */
   readonly output: readonly string[];
   readonly errors: readonly string[];
   readonly exitCode: ExitCode;
