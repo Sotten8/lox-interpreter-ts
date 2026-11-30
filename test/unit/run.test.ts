@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { printAst, run } from '../../src/run';
+import { BACKENDS, printAst, run } from '../../src/run';
 import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 
 describe('run', () => {
@@ -116,6 +116,42 @@ describe('run: output option', () => {
 
   it('does not call the function after a compile error', () => {
     expect(runWithOutput('print "never";\nreturn;').received).toEqual([]);
+  });
+});
+
+describe.each(BACKENDS)('run: backend %s', (backend) => {
+  it('returns the output of a program', () => {
+    expect(run('print "oak" + "en";', { backend })).toEqual({
+      output: ['oaken'],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it('returns the runtime error of a program', () => {
+    expect(run('print "up";\nprint -nil;', { backend })).toEqual({
+      output: ['up'],
+      errors: ['Operand must be a number.\n[line 2]'],
+      exitCode: 70,
+    });
+  });
+
+  it('applies the call depth limit', () => {
+    const source = 'fun dig(n) { if (n > 0) dig(n - 1); }\ndig(2);';
+
+    expect(run(source, { backend, maxCallDepth: 2 })).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 1]'],
+      exitCode: 70,
+    });
+  });
+
+  it('writes to the output function', () => {
+    const received: string[] = [];
+
+    run('print 6 / 4;', { backend, output: (text) => received.push(text) });
+
+    expect(received).toEqual(['1.5']);
   });
 });
 

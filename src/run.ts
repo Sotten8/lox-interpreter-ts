@@ -2,12 +2,18 @@ import {
   formatCompileError,
   formatRuntimeError,
   type CompileError,
+  type RuntimeError,
 } from './common/errors';
-import { resolve } from './resolver/resolver';
+import { resolve, type Locals } from './resolver/resolver';
 import { Interpreter, type Output } from './interpreter/interpreter';
+import type { Stmt } from './syntax/ast';
 import { printStmt } from './syntax/ast-printer';
 import { parse, type ParseResult } from './syntax/parser';
 import { scan } from './syntax/scanner';
+
+export const BACKENDS = ['tree'] as const;
+
+export type Backend = (typeof BACKENDS)[number];
 
 export type ExitCode = 0 | 65 | 70;
 
@@ -19,9 +25,22 @@ export interface RunResult {
 }
 
 export interface RunOptions {
+  readonly backend?: Backend;
   readonly maxCallDepth?: number;
   readonly output?: Output;
 }
+
+type Execute = (
+  statements: readonly Stmt[],
+  locals: Locals,
+  output: Output,
+  maxCallDepth: number | undefined,
+) => RuntimeError | null;
+
+const EXECUTORS: Record<Backend, Execute> = {
+  tree: (statements, locals, output, maxCallDepth) =>
+    new Interpreter(output, maxCallDepth).interpret(statements, locals),
+};
 
 function compileFailure(errors: readonly CompileError[]): RunResult {
   return { output: [], errors: errors.map(formatCompileError), exitCode: 65 };
@@ -60,11 +79,13 @@ export function run(source: string, options: RunOptions = {}): RunResult {
   }
 
   const output: string[] = [];
-  const interpreter = new Interpreter(
+  const execute = EXECUTORS[options.backend ?? 'tree'];
+  const error = execute(
+    parsed.statements,
+    resolved.locals,
     options.output ?? ((line) => output.push(line)),
     options.maxCallDepth,
   );
-  const error = interpreter.interpret(parsed.statements, resolved.locals);
 
   const result: RunResult =
     error !== null
