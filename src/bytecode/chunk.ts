@@ -3,6 +3,22 @@ import type { LoxValue } from '../runtime/values';
 export enum OpCode {
   Constant,
   Return,
+  Nil,
+  True,
+  False,
+  Pop,
+  Equal,
+  Greater,
+  GreaterEqual,
+  Less,
+  LessEqual,
+  Add,
+  Subtract,
+  Multiply,
+  Divide,
+  Not,
+  Negate,
+  Print,
 }
 
 export class Chunk {
