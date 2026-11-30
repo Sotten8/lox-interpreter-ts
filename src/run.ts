@@ -5,7 +5,8 @@ import {
   type RuntimeError,
 } from './common/errors';
 import { resolve, type Locals } from './resolver/resolver';
-import { Interpreter, type Output } from './interpreter/interpreter';
+import { Interpreter } from './interpreter/interpreter';
+import type { Output } from './runtime/output';
 import type { Stmt } from './syntax/ast';
 import { printStmt } from './syntax/ast-printer';
 import { parse, type ParseResult } from './syntax/parser';
