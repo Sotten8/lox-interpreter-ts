@@ -1,4 +1,13 @@
-import type { Expr, FunctionStmt, IfStmt, Stmt, VariableExpr } from './ast';
+import type {
+  BinaryOperator,
+  Expr,
+  FunctionStmt,
+  IfStmt,
+  LogicalOperator,
+  Operator,
+  Stmt,
+  VariableExpr,
+} from './ast';
 import { compileErrorAt, type CompileError } from '../common/errors';
 import type { Token, TokenType } from './token';
 import { isTallerThan } from './tree-height';
@@ -30,6 +39,21 @@ const STATEMENT_KEYWORDS: ReadonlySet<TokenType> = new Set<TokenType>([
   'PRINT',
   'RETURN',
 ]);
+
+function isOperator<Type extends TokenType>(
+  token: Token,
+  types: readonly Type[],
+): token is Operator<Type> {
+  return types.some((type) => type === token.type);
+}
+
+function binary(left: Expr, operator: BinaryOperator, right: Expr): Expr {
+  return { kind: 'binary', left, operator, right };
+}
+
+function logical(left: Expr, operator: LogicalOperator, right: Expr): Expr {
+  return { kind: 'logical', left, operator, right };
+}
 
 class Parser {
   private readonly tokens: readonly Token[];
@@ -272,17 +296,18 @@ class Parser {
   }
 
   private or(): Expr {
-    return this.leftAssociative(() => this.and(), ['OR'], 'logical');
+    return this.leftAssociative(() => this.and(), ['OR'], logical);
   }
 
   private and(): Expr {
-    return this.leftAssociative(() => this.equality(), ['AND'], 'logical');
+    return this.leftAssociative(() => this.equality(), ['AND'], logical);
   }
 
   private equality(): Expr {
     return this.leftAssociative(
       () => this.comparison(),
       ['BANG_EQUAL', 'EQUAL_EQUAL'],
+      binary,
     );
   }
 
@@ -290,34 +315,37 @@ class Parser {
     return this.leftAssociative(
       () => this.term(),
       ['GREATER', 'GREATER_EQUAL', 'LESS', 'LESS_EQUAL'],
+      binary,
     );
   }
 
   private term(): Expr {
-    return this.leftAssociative(() => this.factor(), ['MINUS', 'PLUS']);
+    return this.leftAssociative(() => this.factor(), ['MINUS', 'PLUS'], binary);
   }
 
   private factor(): Expr {
-    return this.leftAssociative(() => this.unary(), ['SLASH', 'STAR']);
+    return this.leftAssociative(() => this.unary(), ['SLASH', 'STAR'], binary);
   }
 
-  private leftAssociative(
+  private leftAssociative<Type extends TokenType>(
     operand: () => Expr,
-    operators: readonly TokenType[],
-    kind: 'binary' | 'logical' = 'binary',
+    types: readonly Type[],
+    node: (left: Expr, operator: Operator<Type>, right: Expr) => Expr,
   ): Expr {
     let expr = operand();
-    while (this.match(...operators)) {
-      const operator = this.previous();
-      const right = operand();
-      expr = { kind, left: expr, operator, right };
+    let operator = this.peek();
+    while (isOperator(operator, types)) {
+      this.advance();
+      expr = node(expr, operator, operand());
+      operator = this.peek();
     }
     return expr;
   }
 
   private unary(): Expr {
-    if (this.match('BANG', 'MINUS')) {
-      const operator = this.previous();
+    const operator = this.peek();
+    if (isOperator(operator, ['BANG', 'MINUS'])) {
+      this.advance();
       const right = this.nested(() => this.unary());
       return { kind: 'unary', operator, right };
     }

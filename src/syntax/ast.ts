@@ -1,6 +1,25 @@
-import type { Token } from './token';
+import type { Token, TokenType } from './token';
 
 export type LiteralValue = number | string | boolean | null;
+
+export type Operator<Type extends TokenType> = Token & { readonly type: Type };
+
+export type UnaryOperator = Operator<'BANG' | 'MINUS'>;
+
+export type BinaryOperator = Operator<
+  | 'BANG_EQUAL'
+  | 'EQUAL_EQUAL'
+  | 'GREATER'
+  | 'GREATER_EQUAL'
+  | 'LESS'
+  | 'LESS_EQUAL'
+  | 'MINUS'
+  | 'PLUS'
+  | 'SLASH'
+  | 'STAR'
+>;
+
+export type LogicalOperator = Operator<'AND' | 'OR'>;
 
 export interface LiteralExpr {
   readonly kind: 'literal';
@@ -14,21 +33,21 @@ export interface GroupingExpr {
 
 export interface UnaryExpr {
   readonly kind: 'unary';
-  readonly operator: Token;
+  readonly operator: UnaryOperator;
   readonly right: Expr;
 }
 
 export interface BinaryExpr {
   readonly kind: 'binary';
   readonly left: Expr;
-  readonly operator: Token;
+  readonly operator: BinaryOperator;
   readonly right: Expr;
 }
 
 export interface LogicalExpr {
   readonly kind: 'logical';
   readonly left: Expr;
-  readonly operator: Token;
+  readonly operator: LogicalOperator;
   readonly right: Expr;
 }
 
