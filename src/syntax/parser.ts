@@ -16,6 +16,8 @@ export const MAX_NESTING = 100;
 
 export const MAX_TREE_HEIGHT = 1200;
 
+const MAX_ARGUMENTS = 255;
+
 type OpenIfStmt = { -readonly [Key in keyof IfStmt]: IfStmt[Key] };
 
 const STATEMENT_KEYWORDS: ReadonlySet<TokenType> = new Set<TokenType>([
@@ -106,7 +108,7 @@ class Parser {
     this.consume('LEFT_PAREN', `Expect '(' after ${kind} name.`);
     const params = this.commaSeparated(
       () => this.consume('IDENTIFIER', 'Expect parameter name.'),
-      "Can't have more than 255 parameters.",
+      `Can't have more than ${MAX_ARGUMENTS} parameters.`,
     );
     this.consume('RIGHT_PAREN', "Expect ')' after parameters.");
     this.consume('LEFT_BRACE', `Expect '{' before ${kind} body.`);
@@ -342,7 +344,7 @@ class Parser {
   private finishCall(callee: Expr): Expr {
     const args = this.commaSeparated(
       () => this.nested(() => this.expression()),
-      "Can't have more than 255 arguments.",
+      `Can't have more than ${MAX_ARGUMENTS} arguments.`,
     );
     const paren = this.consume('RIGHT_PAREN', "Expect ')' after arguments.");
     return { kind: 'call', callee, paren, args };
@@ -352,7 +354,7 @@ class Parser {
     const items: T[] = [];
     if (!this.check('RIGHT_PAREN')) {
       do {
-        if (items.length >= 255) {
+        if (items.length >= MAX_ARGUMENTS) {
           this.error(this.peek(), limitMessage);
         }
         items.push(item());
