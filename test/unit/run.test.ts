@@ -155,6 +155,22 @@ describe.each(BACKENDS)('run: backend %s', (backend) => {
   });
 });
 
+describe('run: invalid call depth limit', () => {
+  it.each([0, -1, 2.5, NaN, Infinity])('rejects %s', (maxCallDepth) => {
+    expect(() => run('print 1;', { maxCallDepth })).toThrow(
+      `maxCallDepth must be a positive integer, got ${maxCallDepth}.`,
+    );
+  });
+
+  it('throws a RangeError', () => {
+    expect(() => run('print 1;', { maxCallDepth: 0 })).toThrow(RangeError);
+  });
+
+  it('rejects the limit before it reads the program', () => {
+    expect(() => run('print ;', { maxCallDepth: 0 })).toThrow(RangeError);
+  });
+});
+
 describe('run: call depth', () => {
   const recursion = (depth: number): string =>
     `fun f(n) { if (n > 0) f(n - 1); } f(${depth});`;

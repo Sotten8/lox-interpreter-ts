@@ -42,6 +42,14 @@ const EXECUTORS: Record<Backend, Execute> = {
     new Interpreter(output, maxCallDepth).interpret(statements, locals),
 };
 
+function checkMaxCallDepth(depth: number | undefined): void {
+  if (depth !== undefined && !(Number.isInteger(depth) && depth > 0)) {
+    throw new RangeError(
+      `maxCallDepth must be a positive integer, got ${depth}.`,
+    );
+  }
+}
+
 function compileFailure(errors: readonly CompileError[]): RunResult {
   return { output: [], errors: errors.map(formatCompileError), exitCode: 65 };
 }
@@ -66,6 +74,7 @@ export function printAst(source: string): RunResult {
 }
 
 export function run(source: string, options: RunOptions = {}): RunResult {
+  checkMaxCallDepth(options.maxCallDepth);
   const parsed = scanAndParse(source);
 
   if (parsed.errors.length > 0) {
