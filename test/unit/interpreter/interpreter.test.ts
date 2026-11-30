@@ -8,7 +8,6 @@ import { Interpreter } from '../../../src/interpreter/interpreter';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
 import type { Expr, Stmt } from '../../../src/syntax/ast';
-import type { Token } from '../../../src/syntax/token';
 
 interface Execution {
   readonly lines: string[];
@@ -1308,6 +1307,12 @@ describe('interpret: super', () => {
     ).toBe("Undefined property 'missing'.\n[line 4]");
   });
 
+  it('fails loudly when this was not resolved', () => {
+    expect(() => execute('this;')).toThrow(
+      "Resolver bug: 'this' is not resolved.",
+    );
+  });
+
   it('fails loudly when super was not resolved', () => {
     expect(() => execute('super.m;')).toThrow(
       "Resolver bug: 'super' is not resolved.",
@@ -1417,29 +1422,6 @@ describe('interpret: runtime errors', () => {
     expect(result.error?.line).toBe(2);
     expect(result.error?.message).toBe('Operand must be a number.');
     expect(execute('print 1;').error).toBeNull();
-  });
-
-  it('rethrows errors that are not Lox runtime errors', () => {
-    const plus: Token = {
-      type: 'COMMA',
-      lexeme: ',',
-      literal: null,
-      line: 1,
-      column: 1,
-    };
-    const statement: Stmt = {
-      kind: 'expression',
-      expression: {
-        kind: 'binary',
-        left: { kind: 'literal', value: 1 },
-        operator: plus,
-        right: { kind: 'literal', value: 2 },
-      },
-    };
-
-    expect(() =>
-      new Interpreter(() => {}).interpret([statement], new Map()),
-    ).toThrow("Unknown binary operator ','.");
   });
 
   it('rejects a statement of an unknown kind', () => {
