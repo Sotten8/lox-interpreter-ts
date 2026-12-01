@@ -251,6 +251,171 @@ describe.each(BACKENDS)('%s: local variables', (backend) => {
   });
 });
 
+describe.each(BACKENDS)('%s: if', (backend) => {
+  it.each([
+    ['runs the then branch', 'if (1 < 2) print "yes";', ['yes']],
+    ['skips the then branch', 'if (1 > 2) print "yes"; print "on";', ['on']],
+    ['runs the else branch', 'if (nil) print "a"; else print "b";', ['b']],
+    ['skips the else branch', 'if (true) print "a"; else print "b";', ['a']],
+    [
+      'gives else to the near if',
+      'if (true) if (false) 1; else print "n";',
+      ['n'],
+    ],
+    [
+      'chooses in a chain',
+      'var n = 2; if (n == 1) print "one"; else if (n == 2) print "two"; else print "many";',
+      ['two'],
+    ],
+    [
+      'keeps locals in their places',
+      '{ var a = 1; if (a) {} var b = 2; if (!a) {} else {} var c = 3; print a + b * 10 + c * 100; }',
+      ['321'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it('chooses the last branch of a long chain', () => {
+    const chain = 'if (false) 1; else '.repeat(1000);
+
+    expectOutput(backend, `${chain}print "last";`, ['last']);
+  });
+
+  it('reports an error in the condition', () => {
+    expectRuntimeError(
+      backend,
+      'if (true)\nif (-nil) 1;',
+      2,
+      'Operand must be a number.',
+    );
+  });
+});
+
+describe.each(BACKENDS)('%s: loops', (backend) => {
+  it.each([
+    [
+      'repeats while true',
+      'var i = 0; while (i < 3) { print i; i = i + 1; }',
+      ['0', '1', '2'],
+    ],
+    [
+      'may run no time',
+      'while (false) print "never"; print "after";',
+      ['after'],
+    ],
+    [
+      'runs a for loop',
+      'for (var i = 5; i > 2; i = i - 1) print i;',
+      ['5', '4', '3'],
+    ],
+    [
+      'works without an initializer',
+      'var i = 0; for (; i < 2; i = i + 1) print i;',
+      ['0', '1'],
+    ],
+    [
+      'works without an increment',
+      'for (var i = 0; i < 2;) { print i; i = i + 1; }',
+      ['0', '1'],
+    ],
+    [
+      'nests',
+      'for (var i = 1; i < 3; i = i + 1) for (var j = 1; j < 3; j = j + 1) print i * 10 + j;',
+      ['11', '12', '21', '22'],
+    ],
+    [
+      'makes new locals in every round',
+      'var sum = 0; { var i = 0; while (i < 3) { var twice = i * 2; sum = sum + twice; i = i + 1; } print i; } print sum;',
+      ['3', '6'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it('keeps the loop variable inside the loop', () => {
+    expectRuntimeError(
+      backend,
+      'for (var turn = 0; turn < 1; turn = turn + 1) {}\nprint turn;',
+      2,
+      "Undefined variable 'turn'.",
+    );
+  });
+
+  it('runs a loop without a condition until an error', () => {
+    const source =
+      'for (var i = 0;; i = i + 1) {\nprint i;\nif (i == 2) -nil;\n}';
+
+    expect(run(source, { backend })).toEqual({
+      output: ['0', '1', '2'],
+      errors: ['Operand must be a number.\n[line 3]'],
+      exitCode: 70,
+    });
+  });
+});
+
+describe.each(BACKENDS)('%s: and, or', (backend) => {
+  it.each([
+    ['"a" or "b"', 'a'],
+    ['nil or "b"', 'b'],
+    ['false or nil', 'nil'],
+    ['nil and "b"', 'nil'],
+    ['1 and 2', '2'],
+    ['false and 1', 'false'],
+    ['nil or false or 3', '3'],
+    ['1 and 2 and 3', '3'],
+    ['false and false or true', 'true'],
+    ['false and -nil', 'false'],
+    ['true or ghost', 'true'],
+  ])('gives an operand of %s', (expression, printed) => {
+    expectOutput(backend, `print ${expression};`, [printed]);
+  });
+
+  it.each([
+    ['false and', 'false and (mark = "ran")', 'kept'],
+    ['true and', 'true and (mark = "ran")', 'ran'],
+    ['false or', 'false or (mark = "ran")', 'ran'],
+    ['true or', 'true or (mark = "ran")', 'kept'],
+  ])('runs the right side only if needed: %s', (_, expression, mark) => {
+    const source = `var mark = "kept"; ${expression}; print mark;`;
+
+    expectOutput(backend, source, [mark]);
+  });
+});
+
+describe.each(BACKENDS)('%s: truthiness', (backend) => {
+  const constructs: [string, (value: string) => string][] = [
+    ['!', (value) => `if (!${value}) print "no"; else print "yes";`],
+    ['if', (value) => `if (${value}) print "yes"; else print "no";`],
+    [
+      'while',
+      (value) =>
+        `var c = ${value}; var r = "no"; while (c) { r = "yes"; c = false; } print r;`,
+    ],
+    [
+      'for',
+      (value) =>
+        `var r = "no"; for (var c = ${value}; c; c = false) r = "yes"; print r;`,
+    ],
+    ['and', (value) => `var r = "no"; ${value} and (r = "yes"); print r;`],
+    ['or', (value) => `var r = "yes"; ${value} or (r = "no"); print r;`],
+  ];
+  const values: [string, string][] = [
+    ['nil', 'no'],
+    ['false', 'no'],
+    ['true', 'yes'],
+    ['0', 'yes'],
+    ['""', 'yes'],
+    ['"false"', 'yes'],
+  ];
+
+  describe.each(constructs)('in %s', (_, program) => {
+    it.each(values)('treats %s as %s', (value, answer) => {
+      expectOutput(backend, program(value), [answer]);
+    });
+  });
+});
+
 describe.each(BACKENDS)('%s: runtime errors', (backend) => {
   const numericOperators = ['-', '*', '/', '<', '<=', '>', '>='];
   const wrongOperands = [
