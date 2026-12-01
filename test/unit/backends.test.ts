@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Interpreter } from '../../src/interpreter/interpreter';
 import { BACKENDS, run } from '../../src/run';
-import { MAX_TREE_HEIGHT } from '../../src/syntax/parser';
+import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 import { VM } from '../../src/vm/vm';
 import { expectOutput, expectRuntimeError } from '../support/expect-run';
 
@@ -151,6 +151,103 @@ describe.each(BACKENDS)('%s: statements', (backend) => {
       errors: ["[line 2] Error at ';': Expect expression."],
       exitCode: 65,
     });
+  });
+});
+
+describe.each(BACKENDS)('%s: global variables', (backend) => {
+  it.each([
+    ['reads a defined value', 'var size = 4; print size;', ['4']],
+    ['starts without a value as nil', 'var size; print size;', ['nil']],
+    ['allows a second definition', 'var s = 1; var s = 2; print s;', ['2']],
+    ['defines from itself again', 'var s = 1; var s = s + 1; print s;', ['2']],
+    ['changes by assignment', 'var s = 1; s = 8; print s;', ['8']],
+    ['gives the assigned value', 'var s; print s = "new";', ['new']],
+    ['chains assignments', 'var a; var b; a = b = 6; print a + b;', ['12']],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    ['a read', 'var known;\nprint ghost;'],
+    ['an assignment', 'var known;\nghost = 1;'],
+  ])('reports %s of an undefined name', (_, source) => {
+    expectRuntimeError(backend, source, 2, "Undefined variable 'ghost'.");
+  });
+
+  it('reports the line of the assigned name', () => {
+    expectRuntimeError(
+      backend,
+      'ghost\n=\n1;',
+      1,
+      "Undefined variable 'ghost'.",
+    );
+  });
+
+  it('computes the value before it looks for the name', () => {
+    expectRuntimeError(
+      backend,
+      'ghost = -nil;',
+      1,
+      'Operand must be a number.',
+    );
+  });
+});
+
+describe.each(BACKENDS)('%s: local variables', (backend) => {
+  it.each([
+    ['reads a local', '{ var a = 3; print a; }', ['3']],
+    ['starts as nil', '{ var a; print a; }', ['nil']],
+    ['keeps several apart', '{ var a = 1; var b = 2; print b - a; }', ['1']],
+    [
+      'assigns the right one',
+      '{ var a = 1; var b = 2; a = 9; print a; print b; }',
+      ['9', '2'],
+    ],
+    [
+      'hides a global',
+      'var a = "out"; { var a = "in"; print a; } print a;',
+      ['in', 'out'],
+    ],
+    [
+      'hides an outer local',
+      '{ var a = 1; { var a = 2; print a; } print a; }',
+      ['2', '1'],
+    ],
+    ['changes an outer local', '{ var a = 1; { a = 5; } print a; }', ['5']],
+    ['changes a global from a block', 'var a = 1; { a = 5; } print a;', ['5']],
+    [
+      'reads outward before its own declaration',
+      'var a = "out"; { var b = a; var a = "in"; print b; print a; }',
+      ['out', 'in'],
+    ],
+    [
+      'works in sibling blocks',
+      '{ var a = 1; print a; } { var b = 2; print b; }',
+      ['1', '2'],
+    ],
+    [
+      'keeps temporary values apart',
+      '{ var a = 2; var b = 3; print a * b + (a = 10) + a; print b; }',
+      ['26', '3'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it('ends with its block', () => {
+    expectRuntimeError(
+      backend,
+      '{ var inside = 1; }\nprint inside;',
+      2,
+      "Undefined variable 'inside'.",
+    );
+  });
+
+  it('keeps as many blocks inside each other as the parser allows', () => {
+    const open = '{ var a = 1; '.repeat(MAX_NESTING - 1);
+    const close = '}'.repeat(MAX_NESTING - 1);
+
+    expectOutput(backend, `${open}print a;${close}`, ['1']);
   });
 });
 

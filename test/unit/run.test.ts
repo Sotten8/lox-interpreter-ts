@@ -154,14 +154,11 @@ describe.each(BACKENDS)('run: backend %s', (backend) => {
     expect(received).toEqual(['1.5']);
   });
 
-  it.skipIf(backend === 'vm')(
-    'keeps a printed string with line breaks as one output entry',
-    () => {
-      const source = 'var poem = "dawn\ndusk";\nprint poem;';
+  it('keeps a printed string with line breaks as one output entry', () => {
+    const source = 'var poem = "dawn\ndusk";\nprint poem;';
 
-      expect(run(source, { backend }).output).toEqual(['dawn\ndusk']);
-    },
-  );
+    expect(run(source, { backend }).output).toEqual(['dawn\ndusk']);
+  });
 
   it('passes a printed string with line breaks in one call', () => {
     const received: string[] = [];
