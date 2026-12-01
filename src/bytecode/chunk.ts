@@ -19,6 +19,11 @@ export enum OpCode {
   Not,
   Negate,
   Print,
+  DefineGlobal,
+  GetGlobal,
+  SetGlobal,
+  GetLocal,
+  SetLocal,
 }
 
 export class Chunk {
