@@ -137,11 +137,137 @@ describe('compiler: lines', () => {
   });
 });
 
+describe('compiler: global variables', () => {
+  it('defines a global with the value of its initializer', () => {
+    const chunk = compileSource('var size = 4;');
+
+    expect(chunk.code).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.DefineGlobal, 1],
+      OpCode.Return,
+    ]);
+    expect(chunk.constants).toEqual([4, 'size']);
+  });
+
+  it('defines a global without an initializer as nil', () => {
+    expect(codeOf('var size;')).toEqual([
+      OpCode.Nil,
+      ...[OpCode.DefineGlobal, 0],
+      OpCode.Return,
+    ]);
+  });
+
+  it('reads a global by its name', () => {
+    const chunk = compileSource('size;');
+
+    expect(chunk.code).toEqual([
+      ...[OpCode.GetGlobal, 0],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+    expect(chunk.constants).toEqual(['size']);
+  });
+
+  it('compiles the value before it assigns a global', () => {
+    const chunk = compileSource('size = 4;');
+
+    expect(chunk.code).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.SetGlobal, 1],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+    expect(chunk.constants).toEqual([4, 'size']);
+  });
+});
+
+describe('compiler: local variables', () => {
+  it('keeps a local on the stack without its name', () => {
+    const chunk = compileSource('{ var a = 7; print a; }');
+
+    expect(chunk.code).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.GetLocal, 0, OpCode.Print],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+    expect(chunk.constants).toEqual([7]);
+  });
+
+  it('gives locals slots in the order of declaration', () => {
+    expect(codeOf('{ var a; var b; b; a; }')).toEqual([
+      ...[OpCode.Nil, OpCode.Nil],
+      ...[OpCode.GetLocal, 1, OpCode.Pop],
+      ...[OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('assigns a local by its slot', () => {
+    expect(codeOf('{ var a; var b; b = true; }')).toEqual([
+      ...[OpCode.Nil, OpCode.Nil],
+      ...[OpCode.True, OpCode.SetLocal, 1, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('prefers the innermost local of a name', () => {
+    expect(codeOf('{ var a; { var a; a; } a; }')).toEqual([
+      ...[OpCode.Nil, OpCode.Nil],
+      ...[OpCode.GetLocal, 1, OpCode.Pop],
+      OpCode.Pop,
+      ...[OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('reuses the slot of a block that ended', () => {
+    expect(codeOf('{ { var a; } var b; b; }')).toEqual([
+      ...[OpCode.Nil, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('forgets a local after its block', () => {
+    expect(codeOf('{ var a; } a;')).toEqual([
+      ...[OpCode.Nil, OpCode.Pop],
+      ...[OpCode.GetGlobal, 0, OpCode.Pop],
+      OpCode.Return,
+    ]);
+  });
+
+  it('treats a name declared later in the block as outer', () => {
+    expect(codeOf('{ var b = a; var a; }')).toEqual([
+      ...[OpCode.GetGlobal, 0],
+      ...[OpCode.Nil, OpCode.Pop, OpCode.Pop],
+      OpCode.Return,
+    ]);
+  });
+
+  it('declares a global again after a block', () => {
+    expect(codeOf('{} var a;')).toEqual([
+      OpCode.Nil,
+      ...[OpCode.DefineGlobal, 0],
+      OpCode.Return,
+    ]);
+  });
+});
+
+describe('compiler: lines of variables', () => {
+  it('gives a read the line of the name', () => {
+    expect(compileSource('print\n\nmissing;').lineAt(0)).toBe(3);
+  });
+
+  it('gives an assignment the line of the name, not of the value', () => {
+    const chunk = compileSource('missing\n=\ntrue;');
+
+    expect(chunk.lineAt(1)).toBe(1);
+  });
+});
+
 describe('compiler: not supported yet', () => {
   it.each([
-    ['var a;', 'var'],
-    ['{}', 'block'],
-    ['a;', 'variable'],
+    ['while (true) nil;', 'while'],
+    ['if (true) nil;', 'if'],
+    ['clock();', 'call'],
     ['print true and false;', 'logical'],
   ])('rejects %s', (source, kind) => {
     expect(() => compileSource(source)).toThrow(
