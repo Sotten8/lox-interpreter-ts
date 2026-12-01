@@ -1,5 +1,5 @@
 import { OpCode, type Chunk } from '../bytecode/chunk';
-import { RuntimeError } from '../common/errors';
+import { RuntimeError, undefinedVariable } from '../common/errors';
 import {
   add,
   divide,
@@ -18,6 +18,7 @@ import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
 export class VM {
   private readonly output: Output;
   private readonly stack: LoxValue[] = [];
+  private readonly globals = new Map<string, LoxValue>();
 
   constructor(output: Output) {
     this.output = output;
@@ -94,6 +95,23 @@ export class VM {
         case OpCode.Print:
           this.output(stringify(this.pop()));
           break;
+        case OpCode.DefineGlobal:
+          this.globals.set(this.readName(chunk, ip++), this.pop());
+          break;
+        case OpCode.GetGlobal:
+          this.stack.push(
+            this.getGlobal(this.readName(chunk, ip++), chunk.lineAt(offset)),
+          );
+          break;
+        case OpCode.SetGlobal:
+          this.setGlobal(this.readName(chunk, ip++), chunk.lineAt(offset));
+          break;
+        case OpCode.GetLocal:
+          this.stack.push(this.valueAt(this.readSlot(chunk, ip++)));
+          break;
+        case OpCode.SetLocal:
+          this.stack[this.readSlot(chunk, ip++)] = this.peek();
+          break;
         default:
           throw new Error(
             `VM bug: unknown instruction ${instruction} at offset ${offset}.`,
@@ -106,6 +124,49 @@ export class VM {
     const right = this.pop();
     const left = this.pop();
     this.stack.push(operation(left, right, line));
+  }
+
+  private getGlobal(name: string, line: number): LoxValue {
+    const value = this.globals.get(name);
+    if (value === undefined) {
+      throw undefinedVariable(line, name);
+    }
+    return value;
+  }
+
+  private setGlobal(name: string, line: number): void {
+    if (!this.globals.has(name)) {
+      throw undefinedVariable(line, name);
+    }
+    this.globals.set(name, this.peek());
+  }
+
+  private readName(chunk: Chunk, offset: number): string {
+    const name = this.readConstant(chunk, offset);
+    if (typeof name !== 'string') {
+      throw new Error(`VM bug: no name at offset ${offset}.`);
+    }
+    return name;
+  }
+
+  private readSlot(chunk: Chunk, offset: number): number {
+    const slot = chunk.code[offset];
+    if (slot === undefined || slot >= this.stack.length) {
+      throw new Error(`VM bug: no local at offset ${offset}.`);
+    }
+    return slot;
+  }
+
+  private peek(): LoxValue {
+    return this.valueAt(this.stack.length - 1);
+  }
+
+  private valueAt(index: number): LoxValue {
+    const value = this.stack[index];
+    if (value === undefined) {
+      throw new Error('VM bug: the stack is empty.');
+    }
+    return value;
   }
 
   private readConstant(chunk: Chunk, offset: number): LoxValue {

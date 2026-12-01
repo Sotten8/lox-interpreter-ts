@@ -156,6 +156,144 @@ describe('vm: Not', () => {
   });
 });
 
+describe('vm: global variables', () => {
+  it('reads the value that a name was defined with', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 1, OpCode.DefineGlobal, 0],
+        ...[OpCode.GetGlobal, 0, OpCode.Print, OpCode.Return],
+      ],
+      ['size', 'large'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['large']);
+  });
+
+  it('removes the value that it defines a name with', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.True, OpCode.Nil, OpCode.DefineGlobal, 0],
+        ...[OpCode.Print, OpCode.Return],
+      ],
+      ['size'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['true']);
+  });
+
+  it('replaces the value of a name that is defined again', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.True, OpCode.DefineGlobal, 0],
+        ...[OpCode.False, OpCode.DefineGlobal, 0],
+        ...[OpCode.GetGlobal, 0, OpCode.Print, OpCode.Return],
+      ],
+      ['size'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['false']);
+  });
+
+  it('keeps the assigned value on the stack and in the name', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Nil, OpCode.DefineGlobal, 0],
+        ...[OpCode.True, OpCode.SetGlobal, 0, OpCode.Print],
+        ...[OpCode.GetGlobal, 0, OpCode.Print, OpCode.Return],
+      ],
+      ['size'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['true', 'true']);
+  });
+
+  it.each([
+    ['GetGlobal', [OpCode.GetGlobal, 0]],
+    ['SetGlobal', [OpCode.True, OpCode.SetGlobal, 0]],
+  ])('reports an undefined name of %s with its line', (_, bytes) => {
+    const chunk = chunkOf([...bytes, OpCode.Return], ['ghost']);
+
+    expect(execute(chunk).error).toMatchObject({
+      line: 1,
+      message: "Undefined variable 'ghost'.",
+    });
+  });
+
+  it('takes the line from the instruction that failed', () => {
+    const chunk = new Chunk();
+    chunk.addConstant('ghost');
+    chunk.write(OpCode.GetGlobal, 5);
+    chunk.write(0, 9);
+
+    expect(execute(chunk).error?.line).toBe(5);
+  });
+
+  it('does not define a name that it fails to assign', () => {
+    const vm = new VM(() => {});
+    const assign = chunkOf([OpCode.True, OpCode.SetGlobal, 0], ['ghost']);
+    const read = chunkOf([OpCode.GetGlobal, 0, OpCode.Return], ['ghost']);
+
+    vm.interpret(assign);
+
+    expect(vm.interpret(read)?.message).toBe("Undefined variable 'ghost'.");
+  });
+});
+
+describe('vm: local variables', () => {
+  it.each([
+    [0, 'low'],
+    [1, 'high'],
+  ])('reads slot %i from the bottom of the stack', (slot, printed) => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.GetLocal, slot, OpCode.Print, OpCode.Return],
+      ],
+      ['low', 'high'],
+    );
+
+    expect(execute(chunk).lines).toEqual([printed]);
+  });
+
+  it('writes the top value into a slot and keeps it on top', () => {
+    const chunk = chunkOf([
+      ...[OpCode.Nil, OpCode.True],
+      ...[OpCode.SetLocal, 0, OpCode.Print],
+      ...[OpCode.Print, OpCode.Return],
+    ]);
+
+    expect(execute(chunk).lines).toEqual(['true', 'true']);
+  });
+});
+
+describe('vm: broken variable instructions', () => {
+  it.each([
+    ['a name that is not text', [OpCode.GetGlobal, 1], 'no name at offset 1'],
+    ['no name', [OpCode.GetGlobal], 'no constant at offset 1'],
+    ['a read above the stack', [OpCode.GetLocal, 0], 'no local at offset 1'],
+    [
+      'a read at the top',
+      [OpCode.Nil, OpCode.GetLocal, 1],
+      'no local at offset 2',
+    ],
+    [
+      'a write above the stack',
+      [OpCode.Nil, OpCode.SetLocal, 4],
+      'no local at offset 2',
+    ],
+    ['no slot', [OpCode.Nil, OpCode.GetLocal], 'no local at offset 2'],
+    [
+      'an assignment without a value',
+      [OpCode.Nil, OpCode.DefineGlobal, 0, OpCode.SetGlobal, 0],
+      'the stack is empty',
+    ],
+  ])('fails loudly on %s', (_, bytes, message) => {
+    const chunk = chunkOf(bytes, ['size', 7]);
+
+    expect(() => execute(chunk)).toThrow(new Error(`VM bug: ${message}.`));
+  });
+});
+
 describe('vm: end of a run', () => {
   it('stops at Return', () => {
     const chunk = chunkOf([OpCode.Return, OpCode.Pop]);
