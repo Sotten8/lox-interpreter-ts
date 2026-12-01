@@ -24,6 +24,9 @@ export enum OpCode {
   SetGlobal,
   GetLocal,
   SetLocal,
+  Jump,
+  JumpIfFalse,
+  JumpIfTrue,
 }
 
 export class Chunk {
