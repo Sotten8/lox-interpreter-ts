@@ -1,10 +1,6 @@
-import { RuntimeError } from '../common/errors';
+import { undefinedVariable } from '../common/errors';
 import type { Token } from '../syntax/token';
 import type { LoxValue } from '../runtime/values';
-
-function undefinedVariable(name: Token): RuntimeError {
-  return new RuntimeError(name.line, `Undefined variable '${name.lexeme}'.`);
-}
 
 export class Environment {
   private readonly values = new Map<string, LoxValue>();
@@ -21,7 +17,7 @@ export class Environment {
   get(name: Token): LoxValue {
     const scope = this.find(name.lexeme);
     if (scope === null) {
-      throw undefinedVariable(name);
+      throw undefinedVariable(name.line, name.lexeme);
     }
     return scope.values.get(name.lexeme) ?? null;
   }
@@ -29,7 +25,7 @@ export class Environment {
   assign(name: Token, value: LoxValue): void {
     const scope = this.find(name.lexeme);
     if (scope === null) {
-      throw undefinedVariable(name);
+      throw undefinedVariable(name.line, name.lexeme);
     }
     scope.values.set(name.lexeme, value);
   }
