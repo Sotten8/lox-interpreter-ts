@@ -2,10 +2,14 @@ import { Chunk, OpCode } from '../bytecode/chunk';
 import type {
   BinaryOperator,
   Expr,
+  IfStmt,
   LiteralValue,
+  LogicalExpr,
+  LogicalOperator,
   Stmt,
   UnaryOperator,
   VarStmt,
+  WhileStmt,
 } from '../syntax/ast';
 import type { Token } from '../syntax/token';
 
@@ -27,6 +31,11 @@ const BINARY_CODE: Readonly<Record<BinaryOperator['type'], readonly OpCode[]>> =
     SLASH: [OpCode.Divide],
     STAR: [OpCode.Multiply],
   };
+
+const SHORT_CIRCUIT_CODE: Readonly<Record<LogicalOperator['type'], OpCode>> = {
+  AND: OpCode.JumpIfFalse,
+  OR: OpCode.JumpIfTrue,
+};
 
 export function compile(statements: readonly Stmt[]): Chunk {
   return new Compiler().compile(statements);
@@ -66,9 +75,40 @@ class Compiler {
       case 'block':
         this.block(stmt.statements);
         return;
+      case 'if':
+        this.ifStatement(stmt);
+        return;
+      case 'while':
+        this.whileStatement(stmt);
+        return;
       default:
         throw unsupported(stmt.kind);
     }
+  }
+
+  private ifStatement(stmt: IfStmt): void {
+    this.expression(stmt.condition);
+    const elseJump = this.emitJump(OpCode.JumpIfFalse);
+    this.emit(OpCode.Pop);
+    this.statement(stmt.thenBranch);
+    const endJump = this.emitJump(OpCode.Jump);
+    this.patchJump(elseJump);
+    this.emit(OpCode.Pop);
+    if (stmt.elseBranch !== null) {
+      this.statement(stmt.elseBranch);
+    }
+    this.patchJump(endJump);
+  }
+
+  private whileStatement(stmt: WhileStmt): void {
+    const loopStart = this.chunk.code.length;
+    this.expression(stmt.condition);
+    const exitJump = this.emitJump(OpCode.JumpIfFalse);
+    this.emit(OpCode.Pop);
+    this.statement(stmt.body);
+    this.emit(OpCode.Jump, loopStart);
+    this.patchJump(exitJump);
+    this.emit(OpCode.Pop);
   }
 
   private varDeclaration(stmt: VarStmt): void {
@@ -123,9 +163,20 @@ class Compiler {
         this.expression(expr.value);
         this.namedVariable(expr.name, OpCode.SetLocal, OpCode.SetGlobal);
         return;
+      case 'logical':
+        this.logical(expr);
+        return;
       default:
         throw unsupported(expr.kind);
     }
+  }
+
+  private logical(expr: LogicalExpr): void {
+    this.expression(expr.left);
+    const endJump = this.emitJump(SHORT_CIRCUIT_CODE[expr.operator.type]);
+    this.emit(OpCode.Pop);
+    this.expression(expr.right);
+    this.patchJump(endJump);
   }
 
   private namedVariable(name: Token, local: OpCode, global: OpCode): void {
@@ -146,6 +197,15 @@ class Compiler {
     } else {
       this.emit(OpCode.Constant, this.chunk.addConstant(value));
     }
+  }
+
+  private emitJump(opcode: OpCode): number {
+    this.emit(opcode, 0);
+    return this.chunk.code.length - 1;
+  }
+
+  private patchJump(operand: number): void {
+    this.chunk.code[operand] = this.chunk.code.length;
   }
 
   private emit(...bytes: number[]): void {

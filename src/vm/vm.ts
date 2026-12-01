@@ -112,6 +112,15 @@ export class VM {
         case OpCode.SetLocal:
           this.stack[this.readSlot(chunk, ip++)] = this.peek();
           break;
+        case OpCode.Jump:
+          ip = this.readTarget(chunk, ip);
+          break;
+        case OpCode.JumpIfFalse:
+          ip = isTruthy(this.peek()) ? ip + 1 : this.readTarget(chunk, ip);
+          break;
+        case OpCode.JumpIfTrue:
+          ip = isTruthy(this.peek()) ? this.readTarget(chunk, ip) : ip + 1;
+          break;
         default:
           throw new Error(
             `VM bug: unknown instruction ${instruction} at offset ${offset}.`,
@@ -155,6 +164,14 @@ export class VM {
       throw new Error(`VM bug: no local at offset ${offset}.`);
     }
     return slot;
+  }
+
+  private readTarget(chunk: Chunk, offset: number): number {
+    const target = chunk.code[offset];
+    if (target === undefined) {
+      throw new Error(`VM bug: no jump target at offset ${offset}.`);
+    }
+    return target;
   }
 
   private peek(): LoxValue {

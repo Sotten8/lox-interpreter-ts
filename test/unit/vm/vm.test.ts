@@ -294,6 +294,87 @@ describe('vm: broken variable instructions', () => {
   });
 });
 
+describe('vm: jumps', () => {
+  const choose = (jump: OpCode, condition: LoxValue): string[] => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, jump, 8],
+        ...[OpCode.Constant, 1, OpCode.Print, OpCode.Return],
+        ...[OpCode.Constant, 2, OpCode.Print, OpCode.Return],
+      ],
+      [condition, 'went on', 'jumped'],
+    );
+    return execute(chunk).lines;
+  };
+
+  it.each<[LoxValue, string]>([
+    [false, 'jumped'],
+    [null, 'jumped'],
+    [true, 'went on'],
+    [0, 'went on'],
+    ['', 'went on'],
+  ])('with JumpIfFalse after %j: %s', (condition, printed) => {
+    expect(choose(OpCode.JumpIfFalse, condition)).toEqual([printed]);
+  });
+
+  it.each<[LoxValue, string]>([
+    [false, 'went on'],
+    [null, 'went on'],
+    [true, 'jumped'],
+    [0, 'jumped'],
+    ['', 'jumped'],
+  ])('with JumpIfTrue after %j: %s', (condition, printed) => {
+    expect(choose(OpCode.JumpIfTrue, condition)).toEqual([printed]);
+  });
+
+  it.each([
+    ['JumpIfFalse', OpCode.False, OpCode.JumpIfFalse, 'false'],
+    ['JumpIfTrue', OpCode.True, OpCode.JumpIfTrue, 'true'],
+  ])('keeps the condition on the stack after %s', (_, push, jump, printed) => {
+    const chunk = chunkOf([push, jump, 3, OpCode.Print, OpCode.Return]);
+
+    expect(execute(chunk).lines).toEqual([printed]);
+  });
+
+  it('jumps forward with Jump', () => {
+    const chunk = chunkOf([
+      ...[OpCode.Jump, 3, OpCode.Pop],
+      ...[OpCode.True, OpCode.Print, OpCode.Return],
+    ]);
+
+    expect(execute(chunk)).toEqual({ lines: ['true'], error: null });
+  });
+
+  it('jumps backward with Jump', () => {
+    const chunk = chunkOf([
+      ...[OpCode.Jump, 5],
+      ...[OpCode.True, OpCode.Print, OpCode.Return],
+      ...[OpCode.Jump, 2],
+    ]);
+
+    expect(execute(chunk)).toEqual({ lines: ['true'], error: null });
+  });
+
+  it.each([
+    ['Jump', [OpCode.Jump], 'no jump target at offset 1'],
+    [
+      'JumpIfFalse',
+      [OpCode.Nil, OpCode.JumpIfFalse],
+      'no jump target at offset 2',
+    ],
+    [
+      'JumpIfTrue',
+      [OpCode.True, OpCode.JumpIfTrue],
+      'no jump target at offset 2',
+    ],
+    ['a condition', [OpCode.JumpIfFalse, 0], 'the stack is empty'],
+  ])('fails loudly on %s without its data', (_, bytes, message) => {
+    expect(() => execute(chunkOf(bytes))).toThrow(
+      new Error(`VM bug: ${message}.`),
+    );
+  });
+});
+
 describe('vm: end of a run', () => {
   it('stops at Return', () => {
     const chunk = chunkOf([OpCode.Return, OpCode.Pop]);

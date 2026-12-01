@@ -263,12 +263,66 @@ describe('compiler: lines of variables', () => {
   });
 });
 
+describe('compiler: if', () => {
+  it('pops the condition on both ways around the then branch', () => {
+    expect(codeOf('if (true) nil;')).toEqual([
+      ...[OpCode.True, OpCode.JumpIfFalse, 8],
+      ...[OpCode.Pop, OpCode.Nil, OpCode.Pop, OpCode.Jump, 9],
+      OpCode.Pop,
+      OpCode.Return,
+    ]);
+  });
+
+  it('jumps over the else branch after the then branch', () => {
+    expect(codeOf('if (true) nil; else false;')).toEqual([
+      ...[OpCode.True, OpCode.JumpIfFalse, 8],
+      ...[OpCode.Pop, OpCode.Nil, OpCode.Pop, OpCode.Jump, 11],
+      ...[OpCode.Pop, OpCode.False, OpCode.Pop],
+      OpCode.Return,
+    ]);
+  });
+});
+
+describe('compiler: loops', () => {
+  it('jumps back to the condition after the body', () => {
+    expect(codeOf('while (true) nil;')).toEqual([
+      ...[OpCode.True, OpCode.JumpIfFalse, 8],
+      ...[OpCode.Pop, OpCode.Nil, OpCode.Pop, OpCode.Jump, 0],
+      OpCode.Pop,
+      OpCode.Return,
+    ]);
+  });
+
+  it('counts the targets from the start of the chunk', () => {
+    expect(codeOf('nil; while (true) nil;')).toEqual([
+      ...[OpCode.Nil, OpCode.Pop],
+      ...[OpCode.True, OpCode.JumpIfFalse, 10],
+      ...[OpCode.Pop, OpCode.Nil, OpCode.Pop, OpCode.Jump, 2],
+      OpCode.Pop,
+      OpCode.Return,
+    ]);
+  });
+});
+
+describe('compiler: and, or', () => {
+  it.each([
+    ['and', OpCode.JumpIfFalse],
+    ['or', OpCode.JumpIfTrue],
+  ])('skips the right operand of %s with a jump', (operator, jump) => {
+    expect(codeOf(`true ${operator} false;`)).toEqual([
+      ...[OpCode.True, jump, 5],
+      ...[OpCode.Pop, OpCode.False],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+});
+
 describe('compiler: not supported yet', () => {
   it.each([
-    ['while (true) nil;', 'while'],
-    ['if (true) nil;', 'if'],
+    ['fun f() {}', 'function'],
+    ['class A {}', 'class'],
     ['clock();', 'call'],
-    ['print true and false;', 'logical'],
+    ['print nil.x;', 'get'],
   ])('rejects %s', (source, kind) => {
     expect(() => compileSource(source)).toThrow(
       new Error(`The VM does not support '${kind}' yet.`),
