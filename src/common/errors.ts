@@ -26,6 +26,10 @@ export class RuntimeError extends Error {
   }
 }
 
+export function undefinedVariable(line: number, name: string): RuntimeError {
+  return new RuntimeError(line, `Undefined variable '${name}'.`);
+}
+
 export function formatRuntimeError(error: RuntimeError): string {
   return `${error.message}\n[line ${error.line}]`;
 }

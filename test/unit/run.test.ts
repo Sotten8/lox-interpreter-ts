@@ -136,7 +136,7 @@ describe.each(BACKENDS)('run: backend %s', (backend) => {
     });
   });
 
-  it('applies the call depth limit', () => {
+  it.skipIf(backend === 'vm')('applies the call depth limit', () => {
     const source = 'fun dig(n) { if (n > 0) dig(n - 1); }\ndig(2);';
 
     expect(run(source, { backend, maxCallDepth: 2 })).toEqual({

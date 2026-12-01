@@ -17,6 +17,7 @@ import type { Token } from '../syntax/token';
 import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
 import { NATIVE_FUNCTIONS } from '../runtime/natives';
+import type { Output } from '../runtime/output';
 import {
   add,
   divide,
@@ -38,9 +39,6 @@ import {
   ReturnSignal,
 } from './callable';
 import { LoxClass, LoxInstance } from './lox-class';
-
-/** Receives the text of one `print` statement; it may contain line breaks. */
-export type Output = (line: string) => void;
 
 export const DEFAULT_MAX_CALL_DEPTH = 200;
 

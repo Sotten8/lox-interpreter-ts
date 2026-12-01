@@ -4,6 +4,7 @@ import {
   compileErrorAt,
   formatCompileError,
   formatRuntimeError,
+  undefinedVariable,
 } from '../../../src/common/errors';
 import type { Token, TokenType } from '../../../src/syntax/token';
 
@@ -55,6 +56,18 @@ describe('formatCompileError', () => {
     expect(formatCompileError(error)).toBe(
       "[line 1] Error at ';': Expect expression.",
     );
+  });
+});
+
+describe('undefinedVariable', () => {
+  it('names the variable and keeps the line', () => {
+    expect(formatRuntimeError(undefinedVariable(6, 'speed'))).toBe(
+      "Undefined variable 'speed'.\n[line 6]",
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(undefinedVariable(1, 'speed')).toBeInstanceOf(RuntimeError);
   });
 });
 
