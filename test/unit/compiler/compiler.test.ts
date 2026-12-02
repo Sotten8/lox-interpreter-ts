@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { OpCode, type Chunk } from '../../../src/bytecode/chunk';
+import {
+  CompiledFunction,
+  OpCode,
+  type Chunk,
+} from '../../../src/bytecode/chunk';
 import { compile } from '../../../src/compiler/compiler';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
@@ -317,12 +321,187 @@ describe('compiler: and, or', () => {
   });
 });
 
+function functionIn(source: string, index = 0): CompiledFunction {
+  const value = compileSource(source).constants[index];
+  if (!(value instanceof CompiledFunction)) {
+    throw new Error(`Constant ${index} is not a function.`);
+  }
+  return value;
+}
+
+describe('compiler: function declarations', () => {
+  it('defines a global from a function constant', () => {
+    expect(codeOf('fun f() {}')).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.DefineGlobal, 1],
+      OpCode.Return,
+    ]);
+  });
+
+  it('names the global after the function', () => {
+    expect(compileSource('fun f() {}').constants[1]).toBe('f');
+  });
+
+  it('keeps the name of the function', () => {
+    expect(functionIn('fun pair(a, b) {}').name).toBe('pair');
+  });
+
+  it('counts the parameters', () => {
+    expect(functionIn('fun pair(a, b) {}').arity).toBe(2);
+  });
+
+  it('gives a function without parameters the arity 0', () => {
+    expect(functionIn('fun f() {}').arity).toBe(0);
+  });
+
+  it('ends every body with an implicit nil return', () => {
+    expect(functionIn('fun f() {}').chunk.code).toEqual([
+      OpCode.Nil,
+      OpCode.Return,
+    ]);
+  });
+
+  it('declares a function in a block as a local', () => {
+    expect(codeOf('{ fun f() {} }')).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('reads a local function by its slot', () => {
+    expect(codeOf('{ fun f() {} f; }')).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.GetLocal, 0],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('keeps a function declared inside a function as its local', () => {
+    expect(functionIn('fun outer() { fun inner() {} }').chunk.code).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+});
+
+describe('compiler: function bodies', () => {
+  it('numbers the parameters after the slot of the callee', () => {
+    expect(functionIn('fun f(a, b) { return b; }').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 2],
+      ...[OpCode.Return, OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('numbers the locals of the body after the parameters', () => {
+    const source = 'fun f(a) { var b = 1; return a + b; }';
+
+    expect(functionIn(source).chunk.code).toEqual([
+      ...[OpCode.Constant, 0],
+      ...[OpCode.GetLocal, 1, OpCode.GetLocal, 2],
+      ...[OpCode.Add, OpCode.Return, OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('reads a name that is not a local as a global', () => {
+    expect(functionIn('fun f() { return g; }').chunk.code).toEqual([
+      ...[OpCode.GetGlobal, 0],
+      ...[OpCode.Return, OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('compiles a recursive call of a global function by name', () => {
+    expect(functionIn('fun f() { f(); }').chunk.code).toEqual([
+      ...[OpCode.GetGlobal, 0],
+      ...[OpCode.Call, 0, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('does not pop the locals of a function at its end', () => {
+    expect(functionIn('fun f() { var a; }').chunk.code).toEqual([
+      OpCode.Nil,
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('keeps the scope depth of the script after a function', () => {
+    expect(codeOf('fun f() {} var a;')).toEqual([
+      ...[OpCode.Constant, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.Nil, OpCode.DefineGlobal, 2],
+      OpCode.Return,
+    ]);
+  });
+});
+
+describe('compiler: return', () => {
+  it('returns the value', () => {
+    expect(functionIn('fun f() { return 1; }').chunk.code).toEqual([
+      ...[OpCode.Constant, 0, OpCode.Return],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('returns nil without a value', () => {
+    expect(functionIn('fun f() { return; }').chunk.code).toEqual([
+      ...[OpCode.Nil, OpCode.Return],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+});
+
+describe('compiler: calls', () => {
+  it('pushes the callee and the arguments before Call', () => {
+    expect(codeOf('f(1, 2);')).toEqual([
+      ...[OpCode.GetGlobal, 0],
+      ...[OpCode.Constant, 1, OpCode.Constant, 2],
+      ...[OpCode.Call, 2, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('calls without arguments', () => {
+    expect(codeOf('f();')).toEqual([
+      ...[OpCode.GetGlobal, 0],
+      ...[OpCode.Call, 0, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('calls the result of a call', () => {
+    expect(codeOf('f()();')).toEqual([
+      ...[OpCode.GetGlobal, 0],
+      ...[OpCode.Call, 0, OpCode.Call, 0],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('gives Call the line of the closing parenthesis', () => {
+    expect(compileSource('f(\n1\n);').lineAt(4)).toBe(3);
+  });
+});
+
+describe('compiler: names of enclosing functions', () => {
+  it.each([
+    ['a local of the script block', '{ var a = 1; fun f() { print a; } }'],
+    ['a local of the outer function', 'fun o() { var a; fun i() { a; } }'],
+    ['a parameter of the outer function', 'fun o(a) { fun i() { a; } }'],
+    ['a local function of a block', '{ fun f() { f(); } }'],
+  ])('rejects reading %s from an inner function', (_, source) => {
+    expect(() => compileSource(source)).toThrow(
+      new Error("The VM does not support 'closure' yet."),
+    );
+  });
+
+  it('reads a global of the same name after the block ended', () => {
+    expect(() => compileSource('{ var a; } fun f() { a; }')).not.toThrow();
+  });
+});
+
 describe('compiler: not supported yet', () => {
   it.each([
-    ['fun f() {}', 'function'],
     ['class A {}', 'class'],
-    ['clock();', 'call'],
     ['print nil.x;', 'get'],
+    ['nil.x = 1;', 'set'],
+    ['print this;', 'this'],
+    ['print super.x;', 'super'],
   ])('rejects %s', (source, kind) => {
     expect(() => compileSource(source)).toThrow(
       new Error(`The VM does not support '${kind}' yet.`),

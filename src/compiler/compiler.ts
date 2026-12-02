@@ -1,7 +1,8 @@
-import { Chunk, OpCode } from '../bytecode/chunk';
+import { Chunk, CompiledFunction, OpCode } from '../bytecode/chunk';
 import type {
   BinaryOperator,
   Expr,
+  FunctionStmt,
   IfStmt,
   LiteralValue,
   LogicalExpr,
@@ -41,13 +42,16 @@ export function compile(statements: readonly Stmt[]): Chunk {
   return new Compiler().compile(statements);
 }
 
+const CALLEE_SLOT = '';
+
 function unsupported(kind: string): Error {
   return new Error(`The VM does not support '${kind}' yet.`);
 }
 
 class Compiler {
-  private readonly chunk = new Chunk();
-  private readonly locals: string[] = [];
+  private chunk = new Chunk();
+  private locals: string[] = [];
+  private readonly enclosingLocals: string[][] = [];
   private scopeDepth = 0;
   private line = 1;
 
@@ -81,9 +85,59 @@ class Compiler {
       case 'while':
         this.whileStatement(stmt);
         return;
+      case 'function':
+        this.functionDeclaration(stmt);
+        return;
+      case 'return':
+        this.returnStatement(stmt.value);
+        return;
       default:
         throw unsupported(stmt.kind);
     }
+  }
+
+  private functionDeclaration(stmt: FunctionStmt): void {
+    if (this.scopeDepth > 0) {
+      this.locals.push(stmt.name.lexeme);
+    }
+    const compiled = this.functionBody(stmt);
+    this.emit(OpCode.Constant, this.chunk.addConstant(compiled));
+    if (this.scopeDepth === 0) {
+      this.emit(OpCode.DefineGlobal, this.chunk.addConstant(stmt.name.lexeme));
+    }
+  }
+
+  private functionBody(stmt: FunctionStmt): CompiledFunction {
+    const outerChunk = this.chunk;
+    const outerLocals = this.locals;
+    const outerDepth = this.scopeDepth;
+    this.enclosingLocals.push(outerLocals);
+    this.chunk = new Chunk();
+    this.locals = [CALLEE_SLOT, ...stmt.params.map((param) => param.lexeme)];
+    this.scopeDepth = 1;
+    for (const statement of stmt.body) {
+      this.statement(statement);
+    }
+    this.emit(OpCode.Nil, OpCode.Return);
+    const compiled = new CompiledFunction(
+      stmt.name.lexeme,
+      stmt.params.length,
+      this.chunk,
+    );
+    this.chunk = outerChunk;
+    this.locals = outerLocals;
+    this.scopeDepth = outerDepth;
+    this.enclosingLocals.pop();
+    return compiled;
+  }
+
+  private returnStatement(value: Expr | null): void {
+    if (value === null) {
+      this.emit(OpCode.Nil);
+    } else {
+      this.expression(value);
+    }
+    this.emit(OpCode.Return);
   }
 
   private ifStatement(stmt: IfStmt): void {
@@ -166,6 +220,14 @@ class Compiler {
       case 'logical':
         this.logical(expr);
         return;
+      case 'call':
+        this.expression(expr.callee);
+        for (const argument of expr.args) {
+          this.expression(argument);
+        }
+        this.line = expr.paren.line;
+        this.emit(OpCode.Call, expr.args.length);
+        return;
       default:
         throw unsupported(expr.kind);
     }
@@ -183,6 +245,9 @@ class Compiler {
     this.line = name.line;
     const slot = this.locals.lastIndexOf(name.lexeme);
     if (slot === -1) {
+      if (this.enclosingLocals.some((outer) => outer.includes(name.lexeme))) {
+        throw unsupported('closure');
+      }
       this.emit(global, this.chunk.addConstant(name.lexeme));
     } else {
       this.emit(local, slot);
