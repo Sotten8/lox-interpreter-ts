@@ -416,6 +416,208 @@ describe.each(BACKENDS)('%s: truthiness', (backend) => {
   });
 });
 
+describe.each(BACKENDS)('%s: functions', (backend) => {
+  it.each([
+    ['calls a function', 'fun hello() { print "hi"; } hello();', ['hi']],
+    ['passes arguments', 'fun sum(a, b) { print a + b; } sum(3, 4);', ['7']],
+    ['returns a value', 'fun sq(n) { return n * n; } print sq(6);', ['36']],
+    ['returns nil by default', 'fun f() {} print f();', ['nil']],
+    [
+      'returns nil from a bare return',
+      'fun f() { return; } print f();',
+      ['nil'],
+    ],
+    [
+      'stops at return',
+      'fun f() { print "a"; return; print "b"; } f();',
+      ['a'],
+    ],
+    [
+      'returns from inside a loop',
+      'fun first(limit) { var i = 0; while (true) { if (i * i > limit) return i; i = i + 1; } } print first(50);',
+      ['8'],
+    ],
+    [
+      'returns from nested blocks with locals',
+      'fun f() { var a = 1; { var b = 2; { var c = 3; return a + b + c; } } } print f() + 10;',
+      ['16'],
+    ],
+    [
+      'keeps the stack balanced when a result is dropped',
+      'fun one() { return 1; } { var a = 1; one(); var b = 2; print a + b; }',
+      ['3'],
+    ],
+    [
+      'keeps the stack balanced in a loop',
+      'fun id(x) { return x; } var s = 0; for (var i = 0; i < 5; i = i + 1) { s = s + id(i); } print s;',
+      ['10'],
+    ],
+    [
+      'recurs',
+      'fun fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); } print fib(15);',
+      ['610'],
+    ],
+    [
+      'keeps the locals of each call apart',
+      'fun down(n) { var mine = n; if (n > 0) down(n - 1); print mine; } down(2);',
+      ['0', '1', '2'],
+    ],
+    [
+      'calls a function that is declared later',
+      'fun even(n) { if (n == 0) return true; return odd(n - 1); } fun odd(n) { if (n == 0) return false; return even(n - 1); } print even(10);',
+      ['true'],
+    ],
+    [
+      'lets a parameter hide a global',
+      'var a = "global"; fun f(a) { print a; } f("param"); print a;',
+      ['param', 'global'],
+    ],
+    [
+      'assigns to a parameter without touching the argument',
+      'fun f(a) { a = a + 1; return a; } var x = 1; print f(x); print x;',
+      ['2', '1'],
+    ],
+    [
+      'assigns to a global from a function',
+      'var g = 0; fun bump() { g = g + 1; } bump(); bump(); print g;',
+      ['2'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'keeps a function in a variable',
+      'fun f() { return 1; } var g = f; print g();',
+      ['1'],
+    ],
+    [
+      'passes a function as an argument',
+      'fun twice(f, x) { return f(f(x)); } fun inc(n) { return n + 1; } print twice(inc, 5);',
+      ['7'],
+    ],
+    ['prints a function', 'fun f() {} print f;', ['<fn f>']],
+    ['prints a built-in function', 'print clock;', ['<native fn>']],
+    ['gives clock a number', 'print clock() > 0;', ['true']],
+    [
+      'compares functions by identity',
+      'fun f() {} fun g() {} var h = f; print f == h; print f == g;',
+      ['true', 'false'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'declares a function in a block',
+      '{ fun f() { print "in"; } f(); }',
+      ['in'],
+    ],
+    [
+      'lets a local function read a global',
+      'var base = 10; { fun add(n) { return base + n; } print add(5); }',
+      ['15'],
+    ],
+    [
+      'keeps slots in order around a local function',
+      '{ var a = 1; fun f(x) { return x * 2; } var b = f(a + 3); print b; }',
+      ['8'],
+    ],
+    [
+      'declares a function in a function',
+      'fun outer() { fun inner() { return "in"; } return inner(); } print outer();',
+      ['in'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+});
+
+describe.each(BACKENDS)('%s: call errors', (backend) => {
+  it.each([
+    ['a number', 'var n = 3;\nn();'],
+    ['a string', 'var s = "text";\ns();'],
+    ['nil', 'var n;\nn();'],
+    ['a boolean', 'var b = true;\nb();'],
+  ])('rejects a call of %s', (_, source) => {
+    expectRuntimeError(
+      backend,
+      source,
+      2,
+      'Can only call functions and classes.',
+    );
+  });
+
+  it.each([
+    ['too few', 'fun f(a) {}\nf();', 2, 'Expected 1 arguments but got 0.'],
+    ['too many', 'fun f(a) {}\nf(1, 2);', 2, 'Expected 1 arguments but got 2.'],
+    ['to clock', 'clock(1);', 1, 'Expected 0 arguments but got 1.'],
+  ])('rejects %s arguments', (_, source, line, message) => {
+    expectRuntimeError(backend, source, line, message);
+  });
+
+  it('gives a call the line of its closing parenthesis', () => {
+    expectRuntimeError(
+      backend,
+      'fun f(a) {}\nf(\n1,\n2\n);',
+      5,
+      'Expected 1 arguments but got 2.',
+    );
+  });
+
+  it('evaluates the arguments before it checks the callee', () => {
+    expectRuntimeError(
+      backend,
+      'var n = 1;\nn(-nil);',
+      2,
+      'Operand must be a number.',
+    );
+  });
+
+  it('reports an error inside a function on its own line', () => {
+    expectRuntimeError(
+      backend,
+      'fun f() {\nreturn -nil;\n}\nf();',
+      2,
+      'Operand must be a number.',
+    );
+  });
+
+  it('keeps the output made before an error in a function', () => {
+    const source = 'fun f() { print "before"; return -nil; }\nf();';
+
+    expect(run(source, { backend })).toEqual({
+      output: ['before'],
+      errors: ['Operand must be a number.\n[line 1]'],
+      exitCode: 70,
+    });
+  });
+});
+
+describe.each(BACKENDS)('%s: call depth', (backend) => {
+  const dive = (depth: number): string =>
+    `fun dive(n) {\nif (n > 0) dive(n - 1);\n}\ndive(${depth});`;
+
+  it('allows 200 nested calls', () => {
+    expectOutput(backend, dive(199), []);
+  });
+
+  it('stops the 201st nested call with Stack overflow', () => {
+    expectRuntimeError(backend, dive(200), 2, 'Stack overflow.');
+  });
+
+  it('stops endless recursion with Stack overflow', () => {
+    expectRuntimeError(
+      backend,
+      'fun loop() { loop(); }\nloop();',
+      1,
+      'Stack overflow.',
+    );
+  });
+});
+
 describe.each(BACKENDS)('%s: runtime errors', (backend) => {
   const numericOperators = ['-', '*', '/', '<', '<=', '>', '>='];
   const wrongOperands = [
