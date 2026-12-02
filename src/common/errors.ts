@@ -30,6 +30,25 @@ export function undefinedVariable(line: number, name: string): RuntimeError {
   return new RuntimeError(line, `Undefined variable '${name}'.`);
 }
 
+export function notCallable(line: number): RuntimeError {
+  return new RuntimeError(line, 'Can only call functions and classes.');
+}
+
+export function wrongArity(
+  line: number,
+  expected: number,
+  actual: number,
+): RuntimeError {
+  return new RuntimeError(
+    line,
+    `Expected ${expected} arguments but got ${actual}.`,
+  );
+}
+
+export function stackOverflow(line: number): RuntimeError {
+  return new RuntimeError(line, 'Stack overflow.');
+}
+
 export function formatRuntimeError(error: RuntimeError): string {
   return `${error.message}\n[line ${error.line}]`;
 }

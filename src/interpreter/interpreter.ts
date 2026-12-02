@@ -29,7 +29,13 @@ import {
   negate,
   subtract,
 } from '../runtime/operators';
-import { RuntimeError } from '../common/errors';
+import {
+  RuntimeError,
+  notCallable,
+  stackOverflow,
+  wrongArity,
+} from '../common/errors';
+import { DEFAULT_MAX_CALL_DEPTH } from '../runtime/limits';
 import { assertNever } from '../common/assert-never';
 import { Environment } from './environment';
 import {
@@ -39,8 +45,6 @@ import {
   ReturnSignal,
 } from './callable';
 import { LoxClass, LoxInstance } from './lox-class';
-
-export const DEFAULT_MAX_CALL_DEPTH = 200;
 
 export class Interpreter {
   private readonly output: Output;
@@ -152,14 +156,14 @@ export class Interpreter {
 
   withFrame<T>(line: number, body: () => T): T {
     if (this.callDepth >= this.maxCallDepth) {
-      throw new RuntimeError(line, 'Stack overflow.');
+      throw stackOverflow(line);
     }
     this.callDepth++;
     try {
       return body();
     } catch (error) {
       if (error instanceof RangeError) {
-        throw new RuntimeError(line, 'Stack overflow.');
+        throw stackOverflow(line);
       }
       throw error;
     } finally {
@@ -279,16 +283,10 @@ export class Interpreter {
     const callee = this.evaluate(expr.callee);
     const args = expr.args.map((argument) => this.evaluate(argument));
     if (!(callee instanceof LoxCallable)) {
-      throw new RuntimeError(
-        expr.paren.line,
-        'Can only call functions and classes.',
-      );
+      throw notCallable(expr.paren.line);
     }
     if (args.length !== callee.arity) {
-      throw new RuntimeError(
-        expr.paren.line,
-        `Expected ${callee.arity} arguments but got ${args.length}.`,
-      );
+      throw wrongArity(expr.paren.line, callee.arity, args.length);
     }
     return callee.call(this, args, expr.paren.line);
   }
