@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Chunk, OpCode } from '../../../src/bytecode/chunk';
+import { Chunk, CompiledFunction, OpCode } from '../../../src/bytecode/chunk';
 import type { RuntimeError } from '../../../src/common/errors';
 import type { LoxValue } from '../../../src/runtime/values';
 import { VM } from '../../../src/vm/vm';
@@ -375,6 +375,327 @@ describe('vm: jumps', () => {
   });
 });
 
+function functionOf(
+  name: string,
+  arity: number,
+  bytes: number[],
+  constants: LoxValue[] = [],
+): CompiledFunction {
+  return new CompiledFunction(name, arity, chunkOf(bytes, constants));
+}
+
+describe('vm: calls', () => {
+  it('runs the body of a function and returns its value', () => {
+    const five = functionOf(
+      'five',
+      0,
+      [OpCode.Constant, 0, OpCode.Return],
+      [5],
+    );
+    const chunk = chunkOf(
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [five],
+    );
+
+    expect(execute(chunk).lines).toEqual(['5']);
+  });
+
+  it.each([
+    ['first', 1, '10'],
+    ['second', 2, '20'],
+  ])('reads the %s parameter from its slot', (_, slot, printed) => {
+    const pick = functionOf('pick', 2, [OpCode.GetLocal, slot, OpCode.Return]);
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1, OpCode.Constant, 2],
+        ...[OpCode.Call, 2, OpCode.Print, OpCode.Return],
+      ],
+      [pick, 10, 20],
+    );
+
+    expect(execute(chunk).lines).toEqual([printed]);
+  });
+
+  it('keeps the function itself in slot zero of its frame', () => {
+    const show = functionOf('show', 0, [
+      ...[OpCode.GetLocal, 0, OpCode.Print],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+    const chunk = chunkOf(
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Pop, OpCode.Return],
+      [show],
+    );
+
+    expect(execute(chunk).lines).toEqual(['<fn show>']);
+  });
+
+  it('writes to a local of the frame', () => {
+    const reset = functionOf(
+      'reset',
+      1,
+      [
+        ...[OpCode.Constant, 0, OpCode.SetLocal, 1, OpCode.Pop],
+        ...[OpCode.GetLocal, 1, OpCode.Return],
+      ],
+      [99],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Call, 1, OpCode.Print, OpCode.Return],
+      ],
+      [reset, 1],
+    );
+
+    expect(execute(chunk).lines).toEqual(['99']);
+  });
+
+  it('keeps the values below the call after Return', () => {
+    const same = functionOf('same', 1, [OpCode.GetLocal, 1, OpCode.Return]);
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 1, OpCode.Constant, 0, OpCode.Constant, 2],
+        ...[OpCode.Call, 1, OpCode.Print, OpCode.Print, OpCode.Return],
+      ],
+      [same, 'kept', 7],
+    );
+
+    expect(execute(chunk).lines).toEqual(['7', 'kept']);
+  });
+
+  it('drops the locals of the frame at Return', () => {
+    const busy = functionOf(
+      'busy',
+      0,
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1, OpCode.Constant, 2],
+        OpCode.Return,
+      ],
+      [1, 2, 3],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 1, OpCode.Constant, 0, OpCode.Call, 0],
+        ...[OpCode.Print, OpCode.Print, OpCode.Return],
+      ],
+      [busy, 'kept'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['3', 'kept']);
+  });
+
+  it('goes on after the call in the caller', () => {
+    const say = functionOf(
+      'say',
+      0,
+      [OpCode.Constant, 0, OpCode.Print, OpCode.Nil, OpCode.Return],
+      ['inside'],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.Constant, 1, OpCode.Print, OpCode.Return],
+      ],
+      [say, 'after'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['inside', 'after']);
+  });
+
+  it('calls a function from a function', () => {
+    const inner = functionOf(
+      'inner',
+      0,
+      [OpCode.Constant, 0, OpCode.Return],
+      ['deep'],
+    );
+    const outer = functionOf(
+      'outer',
+      0,
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Return],
+      [inner],
+    );
+    const chunk = chunkOf(
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [outer],
+    );
+
+    expect(execute(chunk).lines).toEqual(['deep']);
+  });
+
+  it('restores the frame of the caller after a nested call', () => {
+    const inner = functionOf('inner', 0, [OpCode.Nil, OpCode.Return]);
+    const outer = functionOf(
+      'outer',
+      1,
+      [
+        ...[OpCode.Constant, 0, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.GetLocal, 1, OpCode.Return],
+      ],
+      [inner],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1, OpCode.Call, 1],
+        ...[OpCode.Print, OpCode.Return],
+      ],
+      [outer, 'mine'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['mine']);
+  });
+});
+
+describe('vm: call errors', () => {
+  it('rejects a call of a value that is not a function', () => {
+    const chunk = chunkOf(
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Return],
+      ['text'],
+    );
+
+    expect(execute(chunk).error).toMatchObject({
+      message: 'Can only call functions and classes.',
+      line: 1,
+    });
+  });
+
+  it.each([
+    [0, 'Expected 1 arguments but got 0.'],
+    [2, 'Expected 1 arguments but got 2.'],
+  ])('rejects %i arguments for one parameter', (count, message) => {
+    const one = functionOf('one', 1, [OpCode.Nil, OpCode.Return]);
+    const chunk = chunkOf(
+      [
+        OpCode.Constant,
+        0,
+        ...Array<number>(count).fill(OpCode.Nil),
+        ...[OpCode.Call, count, OpCode.Return],
+      ],
+      [one],
+    );
+
+    expect(execute(chunk).error).toMatchObject({ message, line: 1 });
+  });
+});
+
+describe('vm: call depth', () => {
+  const chain = (): Chunk => {
+    const c = functionOf(
+      'c',
+      0,
+      [...[OpCode.Constant, 0, OpCode.Print, OpCode.Nil, OpCode.Return]],
+      ['reached c'],
+    );
+    const b = functionOf(
+      'b',
+      0,
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Nil, OpCode.Return],
+      [c],
+    );
+    const a = functionOf(
+      'a',
+      0,
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Nil, OpCode.Return],
+      [b],
+    );
+    return chunkOf(
+      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Return],
+      [a],
+    );
+  };
+
+  const executeWithDepth = (chunk: Chunk, depth: number): Execution => {
+    const lines: string[] = [];
+    const error = new VM((line) => lines.push(line), depth).interpret(chunk);
+    return { lines, error };
+  };
+
+  it('allows nested calls up to the limit', () => {
+    expect(executeWithDepth(chain(), 3)).toEqual({
+      lines: ['reached c'],
+      error: null,
+    });
+  });
+
+  it.each([2, 1])('stops the third nested call at the limit %i', (depth) => {
+    const result = executeWithDepth(chain(), depth);
+
+    expect(result.lines).toEqual([]);
+    expect(result.error).toMatchObject({
+      message: 'Stack overflow.',
+      line: 1,
+    });
+  });
+
+  it('stops endless recursion at the default limit', () => {
+    const dive = functionOf(
+      'dive',
+      0,
+      [...[OpCode.GetGlobal, 0, OpCode.Call, 0], OpCode.Nil, OpCode.Return],
+      ['dive'],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.DefineGlobal, 1],
+        ...[OpCode.GetGlobal, 1, OpCode.Call, 0, OpCode.Return],
+      ],
+      [dive, 'dive'],
+    );
+
+    expect(execute(chunk).error).toMatchObject({ message: 'Stack overflow.' });
+  });
+});
+
+describe('vm: native functions', () => {
+  it('has clock as a global', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.GetGlobal, 0, OpCode.Call, 0],
+        ...[OpCode.Print, OpCode.Return],
+      ],
+      ['clock'],
+    );
+
+    expect(Number(execute(chunk).lines[0])).toBeGreaterThan(0);
+  });
+
+  it('prints clock as a native function', () => {
+    const chunk = chunkOf(
+      [OpCode.GetGlobal, 0, OpCode.Print, OpCode.Return],
+      ['clock'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['<native fn>']);
+  });
+
+  it('rejects arguments that clock does not take', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.GetGlobal, 0, OpCode.Constant, 1],
+        ...[OpCode.Call, 1, OpCode.Return],
+      ],
+      ['clock', 1],
+    );
+
+    expect(execute(chunk).error).toMatchObject({
+      message: 'Expected 0 arguments but got 1.',
+      line: 1,
+    });
+  });
+
+  it('removes the native function from the stack after the call', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 1, OpCode.GetGlobal, 0, OpCode.Call, 0],
+        ...[OpCode.Pop, OpCode.Print, OpCode.Return],
+      ],
+      ['clock', 'kept'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['kept']);
+  });
+});
+
 describe('vm: end of a run', () => {
   it('stops at Return', () => {
     const chunk = chunkOf([OpCode.Return, OpCode.Pop]);
@@ -421,7 +742,19 @@ describe('vm: broken bytecode', () => {
     ['an empty stack', [OpCode.Pop], 'the stack is empty'],
     ['a wrong constant', [OpCode.Constant, 3], 'no constant at offset 1'],
     ['no operand', [OpCode.Constant], 'no constant at offset 1'],
+    ['Call without a count', [OpCode.Call], 'no argument count at offset 1'],
+    ['Call without a callee', [OpCode.Call, 1], 'the stack is empty'],
   ])('fails loudly on %s', (_, bytes, message) => {
     expect(() => execute(chunkOf(bytes))).toThrow(`VM bug: ${message}.`);
+  });
+
+  it('counts the slots of a frame from its own base', () => {
+    const peek = functionOf('peek', 0, [OpCode.GetLocal, 1, OpCode.Return]);
+    const chunk = chunkOf(
+      [...[OpCode.Nil, OpCode.Constant, 0], ...[OpCode.Call, 0, OpCode.Return]],
+      [peek],
+    );
+
+    expect(() => execute(chunk)).toThrow('VM bug: no local at offset 1.');
   });
 });

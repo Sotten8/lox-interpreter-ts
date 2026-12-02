@@ -1,5 +1,13 @@
-import { OpCode, type Chunk } from '../bytecode/chunk';
-import { RuntimeError, undefinedVariable } from '../common/errors';
+import { CompiledFunction, OpCode, type Chunk } from '../bytecode/chunk';
+import {
+  RuntimeError,
+  notCallable,
+  stackOverflow,
+  undefinedVariable,
+  wrongArity,
+} from '../common/errors';
+import { DEFAULT_MAX_CALL_DEPTH } from '../runtime/limits';
+import { NATIVE_FUNCTIONS, type NativeDefinition } from '../runtime/natives';
 import {
   add,
   divide,
@@ -13,15 +21,44 @@ import {
   type BinaryOperation,
 } from '../runtime/operators';
 import type { Output } from '../runtime/output';
-import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
+import {
+  isEqual,
+  isTruthy,
+  stringify,
+  type LoxValue,
+  type NativeValue,
+} from '../runtime/values';
+
+interface Frame {
+  readonly chunk: Chunk;
+  readonly ip: number;
+  readonly base: number;
+}
+
+class NativeObject implements NativeValue {
+  readonly kind = 'native';
+  readonly arity: number;
+  readonly implementation: NativeDefinition['implementation'];
+
+  constructor(definition: NativeDefinition) {
+    this.arity = definition.arity;
+    this.implementation = definition.implementation;
+  }
+}
 
 export class VM {
   private readonly output: Output;
+  private readonly maxCallDepth: number;
   private readonly stack: LoxValue[] = [];
+  private readonly frames: Frame[] = [];
   private readonly globals = new Map<string, LoxValue>();
 
-  constructor(output: Output) {
+  constructor(output: Output, maxCallDepth: number = DEFAULT_MAX_CALL_DEPTH) {
     this.output = output;
+    this.maxCallDepth = maxCallDepth;
+    for (const native of NATIVE_FUNCTIONS) {
+      this.globals.set(native.name, new NativeObject(native));
+    }
   }
 
   interpret(chunk: Chunk): RuntimeError | null {
@@ -36,8 +73,10 @@ export class VM {
     }
   }
 
-  private run(chunk: Chunk): void {
+  private run(script: Chunk): void {
+    let chunk = script;
     let ip = 0;
+    let base = 0;
     while (true) {
       const offset = ip++;
       const instruction = chunk.code[offset];
@@ -45,8 +84,19 @@ export class VM {
         case OpCode.Constant:
           this.stack.push(this.readConstant(chunk, ip++));
           break;
-        case OpCode.Return:
-          return;
+        case OpCode.Return: {
+          const caller = this.frames.pop();
+          if (caller === undefined) {
+            return;
+          }
+          const result = this.pop();
+          this.stack.length = base;
+          this.stack.push(result);
+          chunk = caller.chunk;
+          ip = caller.ip;
+          base = caller.base;
+          break;
+        }
         case OpCode.Nil:
           this.stack.push(null);
           break;
@@ -107,10 +157,10 @@ export class VM {
           this.setGlobal(this.readName(chunk, ip++), chunk.lineAt(offset));
           break;
         case OpCode.GetLocal:
-          this.stack.push(this.valueAt(this.readSlot(chunk, ip++)));
+          this.stack.push(this.valueAt(this.readSlot(chunk, ip++, base)));
           break;
         case OpCode.SetLocal:
-          this.stack[this.readSlot(chunk, ip++)] = this.peek();
+          this.stack[this.readSlot(chunk, ip++, base)] = this.peek();
           break;
         case OpCode.Jump:
           ip = this.readTarget(chunk, ip);
@@ -121,12 +171,45 @@ export class VM {
         case OpCode.JumpIfTrue:
           ip = isTruthy(this.peek()) ? this.readTarget(chunk, ip) : ip + 1;
           break;
+        case OpCode.Call: {
+          const argCount = this.readArgCount(chunk, ip++);
+          const callee = this.prepareCall(argCount, chunk.lineAt(offset));
+          if (callee !== null) {
+            this.frames.push({ chunk, ip, base });
+            chunk = callee.chunk;
+            ip = 0;
+            base = this.stack.length - argCount - 1;
+          }
+          break;
+        }
         default:
           throw new Error(
             `VM bug: unknown instruction ${instruction} at offset ${offset}.`,
           );
       }
     }
+  }
+
+  private prepareCall(argCount: number, line: number): CompiledFunction | null {
+    const callee = this.valueAt(this.stack.length - 1 - argCount);
+    if (!(
+      callee instanceof CompiledFunction || callee instanceof NativeObject
+    )) {
+      throw notCallable(line);
+    }
+    if (argCount !== callee.arity) {
+      throw wrongArity(line, callee.arity, argCount);
+    }
+    if (callee instanceof NativeObject) {
+      const args = this.stack.slice(this.stack.length - argCount);
+      this.stack.length -= argCount + 1;
+      this.stack.push(callee.implementation(args));
+      return null;
+    }
+    if (this.frames.length >= this.maxCallDepth) {
+      throw stackOverflow(line);
+    }
+    return callee;
   }
 
   private binary(operation: BinaryOperation, line: number): void {
@@ -158,12 +241,20 @@ export class VM {
     return name;
   }
 
-  private readSlot(chunk: Chunk, offset: number): number {
+  private readSlot(chunk: Chunk, offset: number, base: number): number {
     const slot = chunk.code[offset];
-    if (slot === undefined || slot >= this.stack.length) {
+    if (slot === undefined || base + slot >= this.stack.length) {
       throw new Error(`VM bug: no local at offset ${offset}.`);
     }
-    return slot;
+    return base + slot;
+  }
+
+  private readArgCount(chunk: Chunk, offset: number): number {
+    const count = chunk.code[offset];
+    if (count === undefined) {
+      throw new Error(`VM bug: no argument count at offset ${offset}.`);
+    }
+    return count;
   }
 
   private readTarget(chunk: Chunk, offset: number): number {
