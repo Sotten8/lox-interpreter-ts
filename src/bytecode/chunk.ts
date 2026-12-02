@@ -1,4 +1,4 @@
-import type { LoxValue } from '../runtime/values';
+import type { FunctionValue, LoxValue } from '../runtime/values';
 
 export enum OpCode {
   Constant,
@@ -27,6 +27,7 @@ export enum OpCode {
   Jump,
   JumpIfFalse,
   JumpIfTrue,
+  Call,
 }
 
 export class Chunk {
@@ -49,5 +50,18 @@ export class Chunk {
       throw new Error(`No byte at offset ${offset}.`);
     }
     return line;
+  }
+}
+
+export class CompiledFunction implements FunctionValue {
+  readonly kind = 'function';
+  readonly name: string;
+  readonly arity: number;
+  readonly chunk: Chunk;
+
+  constructor(name: string, arity: number, chunk: Chunk) {
+    this.name = name;
+    this.arity = arity;
+    this.chunk = chunk;
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Chunk, OpCode } from '../../../src/bytecode/chunk';
+import { Chunk, CompiledFunction, OpCode } from '../../../src/bytecode/chunk';
 import type { LoxValue } from '../../../src/runtime/values';
 
 describe('chunk: code', () => {
@@ -81,5 +81,26 @@ describe('chunk: constants', () => {
     chunk.addConstant(1);
 
     expect(chunk.code).toEqual([]);
+  });
+});
+
+describe('compiled function', () => {
+  const body = new Chunk();
+  const compiled = new CompiledFunction('brew', 2, body);
+
+  it('keeps the name, the arity and the chunk', () => {
+    expect(compiled).toMatchObject({ name: 'brew', arity: 2, chunk: body });
+  });
+
+  it('is a function value', () => {
+    expect(compiled.kind).toBe('function');
+  });
+
+  it('can be stored as a constant', () => {
+    const chunk = new Chunk();
+
+    const index = chunk.addConstant(compiled);
+
+    expect(chunk.constants[index]).toBe(compiled);
   });
 });
