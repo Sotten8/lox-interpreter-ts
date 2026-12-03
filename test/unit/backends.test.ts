@@ -535,6 +535,149 @@ describe.each(BACKENDS)('%s: functions', (backend) => {
   });
 });
 
+describe.each(BACKENDS)('%s: closures', (backend) => {
+  const makeCounter =
+    'fun makeCounter() { var n = 0; fun next() { n = n + 1; return n; } return next; } ';
+
+  it.each([
+    [
+      'counts with a captured variable',
+      `${makeCounter}var c = makeCounter(); print c(); print c(); print c();`,
+      ['1', '2', '3'],
+    ],
+    [
+      'keeps the variables of two counters apart',
+      `${makeCounter}var a = makeCounter(); var b = makeCounter(); print a(); print a(); print b();`,
+      ['1', '2', '1'],
+    ],
+    [
+      'shares one variable between two closures',
+      'var getIt; var setIt; fun make() { var v = 1; fun g() { return v; } fun s(x) { v = x; } getIt = g; setIt = s; } make(); setIt(7); print getIt();',
+      ['7'],
+    ],
+    [
+      'captures a parameter',
+      'fun adder(n) { fun add(m) { return n + m; } return add; } print adder(10)(5);',
+      ['15'],
+    ],
+    [
+      'reaches a variable two functions out',
+      'fun a() { var x = "deep"; fun b() { fun c() { return x; } return c; } return b; } print a()()();',
+      ['deep'],
+    ],
+    [
+      'assigns a variable two functions out',
+      'fun outer() { var x = 0; fun mid() { fun inner() { x = x + 5; } inner(); } mid(); return x; } print outer();',
+      ['5'],
+    ],
+    [
+      'sees an assignment made after the closure was created',
+      'fun f() { var x = 1; fun g() { return x; } x = 2; return g; } print f()();',
+      ['2'],
+    ],
+    [
+      'keeps two variables of one call apart',
+      'fun f() { var a = "A"; var b = "B"; fun ga() { return a; } fun gb() { return b; } return ga() + gb(); } print f();',
+      ['AB'],
+    ],
+    [
+      'lets a parameter of the inner function hide the outer one',
+      'fun f(x) { fun g(x) { return x; } return g(2) + x; } print f(1);',
+      ['3'],
+    ],
+    [
+      'adds up in a captured variable over a loop',
+      'fun makeSum() { var total = 0; fun add(n) { total = total + n; return total; } return add; } var add = makeSum(); var i = 0; while (i < 4) { add(i); i = i + 1; } print add(0);',
+      ['6'],
+    ],
+    [
+      'reads its own variable after calling another closure',
+      'fun outer() { var a = "A"; fun first() { fun second() { return "S"; } second(); return a; } return first; } print outer()();',
+      ['A'],
+    ],
+    [
+      'passes a closure as an argument',
+      'fun apply(f) { return f(); } fun make(s) { fun say() { return s; } return say; } print apply(make("hi"));',
+      ['hi'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'keeps a block variable after the block ended',
+      'var show; { var local = "inside"; fun f() { print local; } show = f; } show();',
+      ['inside'],
+    ],
+    [
+      'captures a lower variable after a higher one',
+      'var ga; var gb; { var a = "a"; var b = "b"; fun fb() { return b; } fun fa() { return a; } gb = fb; ga = fa; } print ga(); print gb();',
+      ['a', 'b'],
+    ],
+    [
+      'keeps a variable when return leaves a block',
+      'fun f() { { var x = "blk"; fun g() { return x; } return g; } } print f()();',
+      ['blk'],
+    ],
+    [
+      'makes a new variable in every round of a loop body',
+      'var first; var second; for (var i = 0; i < 2; i = i + 1) { var keep = i * 10; fun f() { return keep; } if (i == 0) first = f; else second = f; } print first(); print second();',
+      ['0', '10'],
+    ],
+    [
+      'shares the variable of a for loop between rounds',
+      'var f1; var f2; for (var i = 0; i < 2; i = i + 1) { fun g() { return i; } if (i == 0) f1 = g; else f2 = g; } print f1(); print f2();',
+      ['2', '2'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'calls a local function recursively',
+      '{ fun count(n) { if (n == 0) return 0; return 1 + count(n - 1); } print count(5); }',
+      ['5'],
+    ],
+    [
+      'calls a returned function recursively',
+      'fun make() { fun fact(n) { if (n < 2) return 1; return n * fact(n - 1); } return fact; } print make()(5);',
+      ['120'],
+    ],
+    [
+      'makes a new function object on every call',
+      'fun make() { fun f() {} return f; } var a = make(); var b = a; print a == b; print a == make();',
+      ['true', 'false'],
+    ],
+    [
+      'prints a closure as a function',
+      'fun make() { var x; fun inner() { return x; } return inner; } print make();',
+      ['<fn inner>'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it('reads a variable that is declared after the function as a global', () => {
+    expectRuntimeError(
+      backend,
+      '{\nfun f() { return later; }\nvar later = 1;\nprint f();\n}',
+      2,
+      "Undefined variable 'later'.",
+    );
+  });
+
+  it('reports an error inside a closure on its own line', () => {
+    expectRuntimeError(
+      backend,
+      'fun make() {\nvar x = nil;\nfun f() {\nreturn -x;\n}\nreturn f;\n}\nmake()();',
+      4,
+      'Operand must be a number.',
+    );
+  });
+});
+
 describe.each(BACKENDS)('%s: call errors', (backend) => {
   it.each([
     ['a number', 'var n = 3;\nn();'],
