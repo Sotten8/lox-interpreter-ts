@@ -4,14 +4,17 @@ import {
   OpCode,
   type UpvalueDescriptor,
 } from '../bytecode/chunk';
+import { assertNever } from '../common/assert-never';
 import type {
   BinaryOperator,
+  ClassStmt,
   Expr,
   FunctionStmt,
   IfStmt,
   LiteralValue,
   LogicalExpr,
   LogicalOperator,
+  SetExpr,
   Stmt,
   UnaryOperator,
   VarStmt,
@@ -147,23 +150,43 @@ class Compiler {
       case 'return':
         this.returnStatement(stmt.value);
         return;
+      case 'class':
+        this.classDeclaration(stmt);
+        return;
       default:
-        throw unsupported(stmt.kind);
+        return assertNever(stmt);
+    }
+  }
+
+  private classDeclaration(stmt: ClassStmt): void {
+    if (stmt.superclass !== null) {
+      throw unsupported('superclass');
+    }
+    if (stmt.methods.length > 0) {
+      throw unsupported('method');
+    }
+    this.declareLocal(stmt.name);
+    this.emit(OpCode.Class, this.fn.chunk.addConstant(stmt.name.lexeme));
+    this.defineGlobal(stmt.name);
+  }
+
+  private declareLocal(name: Token): void {
+    if (this.fn.scopeDepth > 0) {
+      this.fn.locals.push({ name: name.lexeme, isCaptured: false });
+    }
+  }
+
+  private defineGlobal(name: Token): void {
+    if (this.fn.scopeDepth === 0) {
+      this.emit(OpCode.DefineGlobal, this.fn.chunk.addConstant(name.lexeme));
     }
   }
 
   private functionDeclaration(stmt: FunctionStmt): void {
-    if (this.fn.scopeDepth > 0) {
-      this.fn.locals.push({ name: stmt.name.lexeme, isCaptured: false });
-    }
+    this.declareLocal(stmt.name);
     const compiled = this.functionBody(stmt);
     this.emit(OpCode.Closure, this.fn.chunk.addConstant(compiled));
-    if (this.fn.scopeDepth === 0) {
-      this.emit(
-        OpCode.DefineGlobal,
-        this.fn.chunk.addConstant(stmt.name.lexeme),
-      );
-    }
+    this.defineGlobal(stmt.name);
   }
 
   private functionBody(stmt: FunctionStmt): CompiledFunction {
@@ -227,14 +250,8 @@ class Compiler {
     } else {
       this.expression(stmt.initializer);
     }
-    if (this.fn.scopeDepth > 0) {
-      this.fn.locals.push({ name: stmt.name.lexeme, isCaptured: false });
-    } else {
-      this.emit(
-        OpCode.DefineGlobal,
-        this.fn.chunk.addConstant(stmt.name.lexeme),
-      );
-    }
+    this.declareLocal(stmt.name);
+    this.defineGlobal(stmt.name);
   }
 
   private block(statements: readonly Stmt[]): void {
@@ -287,9 +304,28 @@ class Compiler {
         this.line = expr.paren.line;
         this.emit(OpCode.Call, expr.args.length);
         return;
+      case 'get':
+        this.expression(expr.object);
+        this.line = expr.name.line;
+        this.emit(
+          OpCode.GetProperty,
+          this.fn.chunk.addConstant(expr.name.lexeme),
+        );
+        return;
+      case 'set':
+        this.setProperty(expr);
+        return;
       default:
         throw unsupported(expr.kind);
     }
+  }
+
+  private setProperty(expr: SetExpr): void {
+    this.expression(expr.object);
+    this.line = expr.name.line;
+    this.emit(OpCode.CheckInstance);
+    this.expression(expr.value);
+    this.emit(OpCode.SetProperty, this.fn.chunk.addConstant(expr.name.lexeme));
   }
 
   private logical(expr: LogicalExpr): void {

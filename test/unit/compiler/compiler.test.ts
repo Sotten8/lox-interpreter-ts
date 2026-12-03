@@ -619,14 +619,81 @@ describe('compiler: closing upvalues', () => {
 
 describe('compiler: not supported yet', () => {
   it.each([
-    ['class A {}', 'class'],
-    ['print nil.x;', 'get'],
-    ['nil.x = 1;', 'set'],
+    ['class A { m() {} }', 'method'],
+    ['class B {} class A < B {}', 'superclass'],
     ['print this;', 'this'],
     ['print super.x;', 'super'],
   ])('rejects %s', (source, kind) => {
     expect(() => compileSource(source)).toThrow(
       new Error(`The VM does not support '${kind}' yet.`),
     );
+  });
+});
+
+describe('compiler: classes', () => {
+  it('defines a global class by its name', () => {
+    expect(codeOf('class Kettle {}')).toEqual([
+      ...[OpCode.Class, 0],
+      ...[OpCode.DefineGlobal, 1],
+      OpCode.Return,
+    ]);
+  });
+
+  it('keeps the class name as both constants', () => {
+    expect(compileSource('class Kettle {}').constants).toEqual([
+      'Kettle',
+      'Kettle',
+    ]);
+  });
+
+  it('keeps a class in a block as a local', () => {
+    expect(codeOf('{ class Kettle {} Kettle; }')).toEqual([
+      ...[OpCode.Class, 0],
+      ...[OpCode.GetLocal, 0],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('closes a captured local class', () => {
+    expect(codeOf('{ class Kettle {} fun f() { Kettle; } }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.Closure, 1],
+      ...[OpCode.Pop, OpCode.CloseUpvalue, OpCode.Return],
+    ]);
+  });
+});
+
+describe('compiler: properties', () => {
+  it('reads a property after its object', () => {
+    expect(codeOf('nil.size;')).toEqual([
+      ...[OpCode.Nil, OpCode.GetProperty, 0],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('checks the object before it computes the value', () => {
+    expect(codeOf('nil.size = true;')).toEqual([
+      ...[OpCode.Nil, OpCode.CheckInstance, OpCode.True],
+      ...[OpCode.SetProperty, 0],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it.each(['nil.size;', 'nil.size = 1;'])(
+    'keeps the property name as a constant in %s',
+    (source) => {
+      expect(compileSource(source).constants).toContain('size');
+    },
+  );
+
+  it('reads a chain of properties from the left', () => {
+    expect(compileSource('nil.lid.knob;').constants).toEqual(['lid', 'knob']);
+  });
+
+  it('gives a property read the line of the property name', () => {
+    expect(compileSource('nil\n.\nsize;').lineAt(1)).toBe(3);
+  });
+
+  it('gives the instance check the line of the property name', () => {
+    expect(compileSource('nil\n.size\n= 1;').lineAt(1)).toBe(2);
   });
 });
