@@ -416,6 +416,351 @@ describe.each(BACKENDS)('%s: truthiness', (backend) => {
   });
 });
 
+describe.each(BACKENDS)('%s: functions', (backend) => {
+  it.each([
+    ['calls a function', 'fun hello() { print "hi"; } hello();', ['hi']],
+    ['passes arguments', 'fun sum(a, b) { print a + b; } sum(3, 4);', ['7']],
+    ['returns a value', 'fun sq(n) { return n * n; } print sq(6);', ['36']],
+    ['returns nil by default', 'fun f() {} print f();', ['nil']],
+    [
+      'returns nil from a bare return',
+      'fun f() { return; } print f();',
+      ['nil'],
+    ],
+    [
+      'stops at return',
+      'fun f() { print "a"; return; print "b"; } f();',
+      ['a'],
+    ],
+    [
+      'returns from inside a loop',
+      'fun first(limit) { var i = 0; while (true) { if (i * i > limit) return i; i = i + 1; } } print first(50);',
+      ['8'],
+    ],
+    [
+      'returns from nested blocks with locals',
+      'fun f() { var a = 1; { var b = 2; { var c = 3; return a + b + c; } } } print f() + 10;',
+      ['16'],
+    ],
+    [
+      'keeps the stack balanced when a result is dropped',
+      'fun one() { return 1; } { var a = 1; one(); var b = 2; print a + b; }',
+      ['3'],
+    ],
+    [
+      'keeps the stack balanced in a loop',
+      'fun id(x) { return x; } var s = 0; for (var i = 0; i < 5; i = i + 1) { s = s + id(i); } print s;',
+      ['10'],
+    ],
+    [
+      'recurs',
+      'fun fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); } print fib(15);',
+      ['610'],
+    ],
+    [
+      'keeps the locals of each call apart',
+      'fun down(n) { var mine = n; if (n > 0) down(n - 1); print mine; } down(2);',
+      ['0', '1', '2'],
+    ],
+    [
+      'calls a function that is declared later',
+      'fun even(n) { if (n == 0) return true; return odd(n - 1); } fun odd(n) { if (n == 0) return false; return even(n - 1); } print even(10);',
+      ['true'],
+    ],
+    [
+      'lets a parameter hide a global',
+      'var a = "global"; fun f(a) { print a; } f("param"); print a;',
+      ['param', 'global'],
+    ],
+    [
+      'assigns to a parameter without touching the argument',
+      'fun f(a) { a = a + 1; return a; } var x = 1; print f(x); print x;',
+      ['2', '1'],
+    ],
+    [
+      'assigns to a global from a function',
+      'var g = 0; fun bump() { g = g + 1; } bump(); bump(); print g;',
+      ['2'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'keeps a function in a variable',
+      'fun f() { return 1; } var g = f; print g();',
+      ['1'],
+    ],
+    [
+      'passes a function as an argument',
+      'fun twice(f, x) { return f(f(x)); } fun inc(n) { return n + 1; } print twice(inc, 5);',
+      ['7'],
+    ],
+    ['prints a function', 'fun f() {} print f;', ['<fn f>']],
+    ['prints a built-in function', 'print clock;', ['<native fn>']],
+    ['gives clock a number', 'print clock() > 0;', ['true']],
+    [
+      'compares functions by identity',
+      'fun f() {} fun g() {} var h = f; print f == h; print f == g;',
+      ['true', 'false'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'declares a function in a block',
+      '{ fun f() { print "in"; } f(); }',
+      ['in'],
+    ],
+    [
+      'lets a local function read a global',
+      'var base = 10; { fun add(n) { return base + n; } print add(5); }',
+      ['15'],
+    ],
+    [
+      'keeps slots in order around a local function',
+      '{ var a = 1; fun f(x) { return x * 2; } var b = f(a + 3); print b; }',
+      ['8'],
+    ],
+    [
+      'declares a function in a function',
+      'fun outer() { fun inner() { return "in"; } return inner(); } print outer();',
+      ['in'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+});
+
+describe.each(BACKENDS)('%s: closures', (backend) => {
+  const makeCounter =
+    'fun makeCounter() { var n = 0; fun next() { n = n + 1; return n; } return next; } ';
+
+  it.each([
+    [
+      'counts with a captured variable',
+      `${makeCounter}var c = makeCounter(); print c(); print c(); print c();`,
+      ['1', '2', '3'],
+    ],
+    [
+      'keeps the variables of two counters apart',
+      `${makeCounter}var a = makeCounter(); var b = makeCounter(); print a(); print a(); print b();`,
+      ['1', '2', '1'],
+    ],
+    [
+      'shares one variable between two closures',
+      'var getIt; var setIt; fun make() { var v = 1; fun g() { return v; } fun s(x) { v = x; } getIt = g; setIt = s; } make(); setIt(7); print getIt();',
+      ['7'],
+    ],
+    [
+      'captures a parameter',
+      'fun adder(n) { fun add(m) { return n + m; } return add; } print adder(10)(5);',
+      ['15'],
+    ],
+    [
+      'reaches a variable two functions out',
+      'fun a() { var x = "deep"; fun b() { fun c() { return x; } return c; } return b; } print a()()();',
+      ['deep'],
+    ],
+    [
+      'assigns a variable two functions out',
+      'fun outer() { var x = 0; fun mid() { fun inner() { x = x + 5; } inner(); } mid(); return x; } print outer();',
+      ['5'],
+    ],
+    [
+      'sees an assignment made after the closure was created',
+      'fun f() { var x = 1; fun g() { return x; } x = 2; return g; } print f()();',
+      ['2'],
+    ],
+    [
+      'keeps two variables of one call apart',
+      'fun f() { var a = "A"; var b = "B"; fun ga() { return a; } fun gb() { return b; } return ga() + gb(); } print f();',
+      ['AB'],
+    ],
+    [
+      'lets a parameter of the inner function hide the outer one',
+      'fun f(x) { fun g(x) { return x; } return g(2) + x; } print f(1);',
+      ['3'],
+    ],
+    [
+      'adds up in a captured variable over a loop',
+      'fun makeSum() { var total = 0; fun add(n) { total = total + n; return total; } return add; } var add = makeSum(); var i = 0; while (i < 4) { add(i); i = i + 1; } print add(0);',
+      ['6'],
+    ],
+    [
+      'reads its own variable after calling another closure',
+      'fun outer() { var a = "A"; fun first() { fun second() { return "S"; } second(); return a; } return first; } print outer()();',
+      ['A'],
+    ],
+    [
+      'passes a closure as an argument',
+      'fun apply(f) { return f(); } fun make(s) { fun say() { return s; } return say; } print apply(make("hi"));',
+      ['hi'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'keeps a block variable after the block ended',
+      'var show; { var local = "inside"; fun f() { print local; } show = f; } show();',
+      ['inside'],
+    ],
+    [
+      'captures a lower variable after a higher one',
+      'var ga; var gb; { var a = "a"; var b = "b"; fun fb() { return b; } fun fa() { return a; } gb = fb; ga = fa; } print ga(); print gb();',
+      ['a', 'b'],
+    ],
+    [
+      'keeps a variable when return leaves a block',
+      'fun f() { { var x = "blk"; fun g() { return x; } return g; } } print f()();',
+      ['blk'],
+    ],
+    [
+      'makes a new variable in every round of a loop body',
+      'var first; var second; for (var i = 0; i < 2; i = i + 1) { var keep = i * 10; fun f() { return keep; } if (i == 0) first = f; else second = f; } print first(); print second();',
+      ['0', '10'],
+    ],
+    [
+      'shares the variable of a for loop between rounds',
+      'var f1; var f2; for (var i = 0; i < 2; i = i + 1) { fun g() { return i; } if (i == 0) f1 = g; else f2 = g; } print f1(); print f2();',
+      ['2', '2'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'calls a local function recursively',
+      '{ fun count(n) { if (n == 0) return 0; return 1 + count(n - 1); } print count(5); }',
+      ['5'],
+    ],
+    [
+      'calls a returned function recursively',
+      'fun make() { fun fact(n) { if (n < 2) return 1; return n * fact(n - 1); } return fact; } print make()(5);',
+      ['120'],
+    ],
+    [
+      'makes a new function object on every call',
+      'fun make() { fun f() {} return f; } var a = make(); var b = a; print a == b; print a == make();',
+      ['true', 'false'],
+    ],
+    [
+      'prints a closure as a function',
+      'fun make() { var x; fun inner() { return x; } return inner; } print make();',
+      ['<fn inner>'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it('reads a variable that is declared after the function as a global', () => {
+    expectRuntimeError(
+      backend,
+      '{\nfun f() { return later; }\nvar later = 1;\nprint f();\n}',
+      2,
+      "Undefined variable 'later'.",
+    );
+  });
+
+  it('reports an error inside a closure on its own line', () => {
+    expectRuntimeError(
+      backend,
+      'fun make() {\nvar x = nil;\nfun f() {\nreturn -x;\n}\nreturn f;\n}\nmake()();',
+      4,
+      'Operand must be a number.',
+    );
+  });
+});
+
+describe.each(BACKENDS)('%s: call errors', (backend) => {
+  it.each([
+    ['a number', 'var n = 3;\nn();'],
+    ['a string', 'var s = "text";\ns();'],
+    ['nil', 'var n;\nn();'],
+    ['a boolean', 'var b = true;\nb();'],
+  ])('rejects a call of %s', (_, source) => {
+    expectRuntimeError(
+      backend,
+      source,
+      2,
+      'Can only call functions and classes.',
+    );
+  });
+
+  it.each([
+    ['too few', 'fun f(a) {}\nf();', 2, 'Expected 1 arguments but got 0.'],
+    ['too many', 'fun f(a) {}\nf(1, 2);', 2, 'Expected 1 arguments but got 2.'],
+    ['to clock', 'clock(1);', 1, 'Expected 0 arguments but got 1.'],
+  ])('rejects %s arguments', (_, source, line, message) => {
+    expectRuntimeError(backend, source, line, message);
+  });
+
+  it('gives a call the line of its closing parenthesis', () => {
+    expectRuntimeError(
+      backend,
+      'fun f(a) {}\nf(\n1,\n2\n);',
+      5,
+      'Expected 1 arguments but got 2.',
+    );
+  });
+
+  it('evaluates the arguments before it checks the callee', () => {
+    expectRuntimeError(
+      backend,
+      'var n = 1;\nn(-nil);',
+      2,
+      'Operand must be a number.',
+    );
+  });
+
+  it('reports an error inside a function on its own line', () => {
+    expectRuntimeError(
+      backend,
+      'fun f() {\nreturn -nil;\n}\nf();',
+      2,
+      'Operand must be a number.',
+    );
+  });
+
+  it('keeps the output made before an error in a function', () => {
+    const source = 'fun f() { print "before"; return -nil; }\nf();';
+
+    expect(run(source, { backend })).toEqual({
+      output: ['before'],
+      errors: ['Operand must be a number.\n[line 1]'],
+      exitCode: 70,
+    });
+  });
+});
+
+describe.each(BACKENDS)('%s: call depth', (backend) => {
+  const dive = (depth: number): string =>
+    `fun dive(n) {\nif (n > 0) dive(n - 1);\n}\ndive(${depth});`;
+
+  it('allows 200 nested calls', () => {
+    expectOutput(backend, dive(199), []);
+  });
+
+  it('stops the 201st nested call with Stack overflow', () => {
+    expectRuntimeError(backend, dive(200), 2, 'Stack overflow.');
+  });
+
+  it('stops endless recursion with Stack overflow', () => {
+    expectRuntimeError(
+      backend,
+      'fun loop() { loop(); }\nloop();',
+      1,
+      'Stack overflow.',
+    );
+  });
+});
+
 describe.each(BACKENDS)('%s: runtime errors', (backend) => {
   const numericOperators = ['-', '*', '/', '<', '<=', '>', '>='];
   const wrongOperands = [

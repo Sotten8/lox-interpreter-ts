@@ -4,7 +4,10 @@ import {
   compileErrorAt,
   formatCompileError,
   formatRuntimeError,
+  notCallable,
+  stackOverflow,
   undefinedVariable,
+  wrongArity,
 } from '../../../src/common/errors';
 import type { Token, TokenType } from '../../../src/syntax/token';
 
@@ -68,6 +71,42 @@ describe('undefinedVariable', () => {
 
   it('is a runtime error', () => {
     expect(undefinedVariable(1, 'speed')).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('notCallable', () => {
+  it('says what can be called and keeps the line', () => {
+    expect(formatRuntimeError(notCallable(9))).toBe(
+      'Can only call functions and classes.\n[line 9]',
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(notCallable(1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('wrongArity', () => {
+  it('names both counts and keeps the line', () => {
+    expect(formatRuntimeError(wrongArity(3, 2, 5))).toBe(
+      'Expected 2 arguments but got 5.\n[line 3]',
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(wrongArity(1, 0, 1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('stackOverflow', () => {
+  it('keeps the line', () => {
+    expect(formatRuntimeError(stackOverflow(7))).toBe(
+      'Stack overflow.\n[line 7]',
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(stackOverflow(1)).toBeInstanceOf(RuntimeError);
   });
 });
 

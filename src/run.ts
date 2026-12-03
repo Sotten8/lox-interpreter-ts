@@ -46,8 +46,8 @@ type Execute = (
 const EXECUTORS: Record<Backend, Execute> = {
   tree: (statements, locals, output, maxCallDepth) =>
     new Interpreter(output, maxCallDepth).interpret(statements, locals),
-  vm: (statements, _locals, output) =>
-    new VM(output).interpret(compile(statements)),
+  vm: (statements, _locals, output, maxCallDepth) =>
+    new VM(output, maxCallDepth).interpret(compile(statements)),
 };
 
 function checkMaxCallDepth(depth: number | undefined): void {
