@@ -104,3 +104,20 @@ describe('compiled function', () => {
     expect(chunk.constants[index]).toBe(compiled);
   });
 });
+
+describe('compiled function: upvalues', () => {
+  it('has no upvalues by default', () => {
+    expect(new CompiledFunction('brew', 0, new Chunk()).upvalues).toEqual([]);
+  });
+
+  it('keeps the descriptors in order', () => {
+    const descriptors = [
+      { index: 2, isLocal: true },
+      { index: 0, isLocal: false },
+    ];
+
+    const compiled = new CompiledFunction('brew', 0, new Chunk(), descriptors);
+
+    expect(compiled.upvalues).toEqual(descriptors);
+  });
+});

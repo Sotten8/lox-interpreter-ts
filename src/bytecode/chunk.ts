@@ -28,6 +28,10 @@ export enum OpCode {
   JumpIfFalse,
   JumpIfTrue,
   Call,
+  Closure,
+  GetUpvalue,
+  SetUpvalue,
+  CloseUpvalue,
 }
 
 export class Chunk {
@@ -53,15 +57,27 @@ export class Chunk {
   }
 }
 
+export interface UpvalueDescriptor {
+  readonly index: number;
+  readonly isLocal: boolean;
+}
+
 export class CompiledFunction implements FunctionValue {
   readonly kind = 'function';
   readonly name: string;
   readonly arity: number;
   readonly chunk: Chunk;
+  readonly upvalues: readonly UpvalueDescriptor[];
 
-  constructor(name: string, arity: number, chunk: Chunk) {
+  constructor(
+    name: string,
+    arity: number,
+    chunk: Chunk,
+    upvalues: readonly UpvalueDescriptor[] = [],
+  ) {
     this.name = name;
     this.arity = arity;
     this.chunk = chunk;
+    this.upvalues = upvalues;
   }
 }
