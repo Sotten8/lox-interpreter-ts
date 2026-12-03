@@ -332,7 +332,7 @@ function functionIn(source: string, index = 0): CompiledFunction {
 describe('compiler: function declarations', () => {
   it('defines a global from a function constant', () => {
     expect(codeOf('fun f() {}')).toEqual([
-      ...[OpCode.Constant, 0],
+      ...[OpCode.Closure, 0],
       ...[OpCode.DefineGlobal, 1],
       OpCode.Return,
     ]);
@@ -363,14 +363,14 @@ describe('compiler: function declarations', () => {
 
   it('declares a function in a block as a local', () => {
     expect(codeOf('{ fun f() {} }')).toEqual([
-      ...[OpCode.Constant, 0],
+      ...[OpCode.Closure, 0],
       ...[OpCode.Pop, OpCode.Return],
     ]);
   });
 
   it('reads a local function by its slot', () => {
     expect(codeOf('{ fun f() {} f; }')).toEqual([
-      ...[OpCode.Constant, 0],
+      ...[OpCode.Closure, 0],
       ...[OpCode.GetLocal, 0],
       ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
     ]);
@@ -378,7 +378,7 @@ describe('compiler: function declarations', () => {
 
   it('keeps a function declared inside a function as its local', () => {
     expect(functionIn('fun outer() { fun inner() {} }').chunk.code).toEqual([
-      ...[OpCode.Constant, 0],
+      ...[OpCode.Closure, 0],
       ...[OpCode.Nil, OpCode.Return],
     ]);
   });
@@ -426,7 +426,7 @@ describe('compiler: function bodies', () => {
 
   it('keeps the scope depth of the script after a function', () => {
     expect(codeOf('fun f() {} var a;')).toEqual([
-      ...[OpCode.Constant, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.Closure, 0, OpCode.DefineGlobal, 1],
       ...[OpCode.Nil, OpCode.DefineGlobal, 2],
       OpCode.Return,
     ]);
@@ -478,20 +478,142 @@ describe('compiler: calls', () => {
   });
 });
 
-describe('compiler: names of enclosing functions', () => {
-  it.each([
-    ['a local of the script block', '{ var a = 1; fun f() { print a; } }'],
-    ['a local of the outer function', 'fun o() { var a; fun i() { a; } }'],
-    ['a parameter of the outer function', 'fun o(a) { fun i() { a; } }'],
-    ['a local function of a block', '{ fun f() { f(); } }'],
-  ])('rejects reading %s from an inner function', (_, source) => {
-    expect(() => compileSource(source)).toThrow(
-      new Error("The VM does not support 'closure' yet."),
-    );
+function compiledScript(source: string): CompiledFunction {
+  return new CompiledFunction('script', 0, compileSource(source));
+}
+
+function firstFunctionIn(outer: CompiledFunction): CompiledFunction {
+  const found = outer.chunk.constants.find(
+    (value) => value instanceof CompiledFunction,
+  );
+  if (!(found instanceof CompiledFunction)) {
+    throw new Error(`${outer.name} has no function constant.`);
+  }
+  return found;
+}
+
+describe('compiler: upvalues', () => {
+  it('reads a local of the outer function through an upvalue', () => {
+    const source = 'fun o() { var a; fun i() { return a; } }';
+    const inner = firstFunctionIn(functionIn(source));
+
+    expect(inner.chunk.code).toEqual([
+      ...[OpCode.GetUpvalue, 0, OpCode.Return],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('records a captured local by its slot', () => {
+    const source = 'fun o() { var a; fun i() { return a; } }';
+
+    expect(firstFunctionIn(functionIn(source)).upvalues).toEqual([
+      { index: 1, isLocal: true },
+    ]);
+  });
+
+  it('captures a parameter of the outer function', () => {
+    const source = 'fun o(x, y) { fun i() { return y; } }';
+
+    expect(firstFunctionIn(functionIn(source)).upvalues).toEqual([
+      { index: 2, isLocal: true },
+    ]);
+  });
+
+  it('writes a captured variable with SetUpvalue', () => {
+    const source = 'fun o() { var a; fun i() { a = 2; } }';
+    const inner = firstFunctionIn(functionIn(source));
+
+    expect(inner.chunk.code).toEqual([
+      ...[OpCode.Constant, 0, OpCode.SetUpvalue, 0, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('reaches a variable two functions out through an upvalue of an upvalue', () => {
+    const source = 'fun a() { var x; fun b() { fun c() { return x; } } }';
+    const middle = firstFunctionIn(functionIn(source));
+    const innermost = firstFunctionIn(middle);
+
+    expect(middle.upvalues).toEqual([{ index: 1, isLocal: true }]);
+    expect(innermost.upvalues).toEqual([{ index: 0, isLocal: false }]);
+  });
+
+  it('reuses the upvalue for the same variable', () => {
+    const source = 'fun o() { var a; fun i() { a; a = 1; return a; } }';
+
+    expect(firstFunctionIn(functionIn(source)).upvalues).toEqual([
+      { index: 1, isLocal: true },
+    ]);
+  });
+
+  it('gives two captured variables two upvalues in order of use', () => {
+    const source = 'fun o() { var a; var b; fun i() { return b + a; } }';
+    const inner = firstFunctionIn(functionIn(source));
+
+    expect(inner.upvalues).toEqual([
+      { index: 2, isLocal: true },
+      { index: 1, isLocal: true },
+    ]);
+    expect(inner.chunk.code).toEqual([
+      ...[OpCode.GetUpvalue, 0, OpCode.GetUpvalue, 1],
+      ...[OpCode.Add, OpCode.Return, OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('prefers a parameter over a local of the outer function', () => {
+    const source = 'fun o() { var a; fun i(a) { return a; } }';
+    const inner = firstFunctionIn(functionIn(source));
+
+    expect(inner.upvalues).toEqual([]);
+    expect(inner.chunk.code).toEqual([
+      ...[OpCode.GetLocal, 1, OpCode.Return],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
   });
 
   it('reads a global of the same name after the block ended', () => {
-    expect(() => compileSource('{ var a; } fun f() { a; }')).not.toThrow();
+    const source = '{ var a; } fun f() { return a; }';
+
+    expect(firstFunctionIn(compiledScript(source)).upvalues).toEqual([]);
+  });
+
+  it('creates a closure from a function constant in the enclosing chunk', () => {
+    const source = 'fun o() { var a; fun i() { return a; } }';
+
+    expect(functionIn(source).chunk.code).toEqual([
+      ...[OpCode.Nil, OpCode.Closure, 0],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+});
+
+describe('compiler: closing upvalues', () => {
+  it('closes a captured local at the end of its block', () => {
+    expect(codeOf('{ var a = 1; fun f() { return a; } }')).toEqual([
+      ...[OpCode.Constant, 0, OpCode.Closure, 1],
+      ...[OpCode.Pop, OpCode.CloseUpvalue, OpCode.Return],
+    ]);
+  });
+
+  it('pops a local that no function captured', () => {
+    expect(codeOf('{ var a = 1; fun f() { return 2; } }')).toEqual([
+      ...[OpCode.Constant, 0, OpCode.Closure, 1],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('lets a local function capture itself', () => {
+    expect(codeOf('{ fun f() { f(); } }')).toEqual([
+      ...[OpCode.Closure, 0, OpCode.CloseUpvalue, OpCode.Return],
+    ]);
+  });
+
+  it('gives a local function that calls itself an upvalue to its own slot', () => {
+    const source = '{ fun f() { f(); } }';
+
+    expect(firstFunctionIn(compiledScript(source)).upvalues).toEqual([
+      { index: 0, isLocal: true },
+    ]);
   });
 });
 

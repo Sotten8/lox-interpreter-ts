@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { Chunk, CompiledFunction, OpCode } from '../../../src/bytecode/chunk';
+import {
+  Chunk,
+  CompiledFunction,
+  OpCode,
+  type UpvalueDescriptor,
+} from '../../../src/bytecode/chunk';
 import type { RuntimeError } from '../../../src/common/errors';
 import type { LoxValue } from '../../../src/runtime/values';
 import { VM } from '../../../src/vm/vm';
@@ -380,8 +385,9 @@ function functionOf(
   arity: number,
   bytes: number[],
   constants: LoxValue[] = [],
+  upvalues: UpvalueDescriptor[] = [],
 ): CompiledFunction {
-  return new CompiledFunction(name, arity, chunkOf(bytes, constants));
+  return new CompiledFunction(name, arity, chunkOf(bytes, constants), upvalues);
 }
 
 describe('vm: calls', () => {
@@ -393,7 +399,7 @@ describe('vm: calls', () => {
       [5],
     );
     const chunk = chunkOf(
-      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
       [five],
     );
 
@@ -407,7 +413,7 @@ describe('vm: calls', () => {
     const pick = functionOf('pick', 2, [OpCode.GetLocal, slot, OpCode.Return]);
     const chunk = chunkOf(
       [
-        ...[OpCode.Constant, 0, OpCode.Constant, 1, OpCode.Constant, 2],
+        ...[OpCode.Closure, 0, OpCode.Constant, 1, OpCode.Constant, 2],
         ...[OpCode.Call, 2, OpCode.Print, OpCode.Return],
       ],
       [pick, 10, 20],
@@ -422,7 +428,7 @@ describe('vm: calls', () => {
       ...[OpCode.Nil, OpCode.Return],
     ]);
     const chunk = chunkOf(
-      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Pop, OpCode.Return],
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Pop, OpCode.Return],
       [show],
     );
 
@@ -441,7 +447,7 @@ describe('vm: calls', () => {
     );
     const chunk = chunkOf(
       [
-        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Closure, 0, OpCode.Constant, 1],
         ...[OpCode.Call, 1, OpCode.Print, OpCode.Return],
       ],
       [reset, 1],
@@ -454,7 +460,7 @@ describe('vm: calls', () => {
     const same = functionOf('same', 1, [OpCode.GetLocal, 1, OpCode.Return]);
     const chunk = chunkOf(
       [
-        ...[OpCode.Constant, 1, OpCode.Constant, 0, OpCode.Constant, 2],
+        ...[OpCode.Constant, 1, OpCode.Closure, 0, OpCode.Constant, 2],
         ...[OpCode.Call, 1, OpCode.Print, OpCode.Print, OpCode.Return],
       ],
       [same, 'kept', 7],
@@ -475,7 +481,7 @@ describe('vm: calls', () => {
     );
     const chunk = chunkOf(
       [
-        ...[OpCode.Constant, 1, OpCode.Constant, 0, OpCode.Call, 0],
+        ...[OpCode.Constant, 1, OpCode.Closure, 0, OpCode.Call, 0],
         ...[OpCode.Print, OpCode.Print, OpCode.Return],
       ],
       [busy, 'kept'],
@@ -493,7 +499,7 @@ describe('vm: calls', () => {
     );
     const chunk = chunkOf(
       [
-        ...[OpCode.Constant, 0, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.Closure, 0, OpCode.Call, 0, OpCode.Pop],
         ...[OpCode.Constant, 1, OpCode.Print, OpCode.Return],
       ],
       [say, 'after'],
@@ -512,11 +518,11 @@ describe('vm: calls', () => {
     const outer = functionOf(
       'outer',
       0,
-      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Return],
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Return],
       [inner],
     );
     const chunk = chunkOf(
-      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
       [outer],
     );
 
@@ -529,14 +535,14 @@ describe('vm: calls', () => {
       'outer',
       1,
       [
-        ...[OpCode.Constant, 0, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.Closure, 0, OpCode.Call, 0, OpCode.Pop],
         ...[OpCode.GetLocal, 1, OpCode.Return],
       ],
       [inner],
     );
     const chunk = chunkOf(
       [
-        ...[OpCode.Constant, 0, OpCode.Constant, 1, OpCode.Call, 1],
+        ...[OpCode.Closure, 0, OpCode.Constant, 1, OpCode.Call, 1],
         ...[OpCode.Print, OpCode.Return],
       ],
       [outer, 'mine'],
@@ -566,7 +572,7 @@ describe('vm: call errors', () => {
     const one = functionOf('one', 1, [OpCode.Nil, OpCode.Return]);
     const chunk = chunkOf(
       [
-        OpCode.Constant,
+        OpCode.Closure,
         0,
         ...Array<number>(count).fill(OpCode.Nil),
         ...[OpCode.Call, count, OpCode.Return],
@@ -589,17 +595,17 @@ describe('vm: call depth', () => {
     const b = functionOf(
       'b',
       0,
-      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Nil, OpCode.Return],
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Nil, OpCode.Return],
       [c],
     );
     const a = functionOf(
       'a',
       0,
-      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Nil, OpCode.Return],
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Nil, OpCode.Return],
       [b],
     );
     return chunkOf(
-      [...[OpCode.Constant, 0, OpCode.Call, 0], OpCode.Return],
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Return],
       [a],
     );
   };
@@ -636,7 +642,7 @@ describe('vm: call depth', () => {
     );
     const chunk = chunkOf(
       [
-        ...[OpCode.Constant, 0, OpCode.DefineGlobal, 1],
+        ...[OpCode.Closure, 0, OpCode.DefineGlobal, 1],
         ...[OpCode.GetGlobal, 1, OpCode.Call, 0, OpCode.Return],
       ],
       [dive, 'dive'],
@@ -696,6 +702,382 @@ describe('vm: native functions', () => {
   });
 });
 
+describe('vm: closures', () => {
+  const ownSlot1: UpvalueDescriptor[] = [{ index: 1, isLocal: true }];
+
+  it('pushes a closure that prints as its function', () => {
+    const noted = functionOf('noted', 0, [OpCode.Nil, OpCode.Return]);
+    const chunk = chunkOf(
+      [OpCode.Closure, 0, OpCode.Print, OpCode.Return],
+      [noted],
+    );
+
+    expect(execute(chunk).lines).toEqual(['<fn noted>']);
+  });
+
+  it('makes a new closure each time the instruction runs', () => {
+    const noted = functionOf('noted', 0, [OpCode.Nil, OpCode.Return]);
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Closure, 0, OpCode.Closure, 0, OpCode.Equal],
+        ...[OpCode.Print, OpCode.Return],
+      ],
+      [noted],
+    );
+
+    expect(execute(chunk).lines).toEqual(['false']);
+  });
+
+  it('reads a local of the enclosing frame through an upvalue', () => {
+    const inner = functionOf(
+      'inner',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      ownSlot1,
+    );
+    const outer = functionOf(
+      'outer',
+      0,
+      [
+        ...[OpCode.Constant, 0, OpCode.Closure, 1],
+        ...[OpCode.Call, 0, OpCode.Return],
+      ],
+      ['seen', inner],
+    );
+    const chunk = chunkOf(
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [outer],
+    );
+
+    expect(execute(chunk).lines).toEqual(['seen']);
+  });
+
+  it('writes a local of the enclosing frame through an upvalue', () => {
+    const inner = functionOf(
+      'inner',
+      0,
+      [...[OpCode.Constant, 0, OpCode.SetUpvalue, 0], OpCode.Return],
+      ['new'],
+      ownSlot1,
+    );
+    const outer = functionOf(
+      'outer',
+      0,
+      [
+        ...[OpCode.Constant, 0, OpCode.Closure, 1],
+        ...[OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.GetLocal, 1, OpCode.Return],
+      ],
+      ['old', inner],
+    );
+    const chunk = chunkOf(
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [outer],
+    );
+
+    expect(execute(chunk).lines).toEqual(['new']);
+  });
+
+  it('keeps a captured variable after the frame returned', () => {
+    const inner = functionOf(
+      'inner',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      ownSlot1,
+    );
+    const maker = functionOf(
+      'maker',
+      0,
+      [...[OpCode.Constant, 0, OpCode.Closure, 1], OpCode.Return],
+      ['kept', inner],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Closure, 0, OpCode.Call, 0],
+        ...[OpCode.Call, 0, OpCode.Print, OpCode.Return],
+      ],
+      [maker],
+    );
+
+    expect(execute(chunk).lines).toEqual(['kept']);
+  });
+
+  it('shares one variable between two closures after the frame returned', () => {
+    const setter = functionOf(
+      'setter',
+      0,
+      [...[OpCode.Constant, 0, OpCode.SetUpvalue, 0], OpCode.Return],
+      [5],
+      ownSlot1,
+    );
+    const getter = functionOf(
+      'getter',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      ownSlot1,
+    );
+    const maker = functionOf(
+      'maker',
+      0,
+      [
+        ...[OpCode.Constant, 0, OpCode.Closure, 1, OpCode.DefineGlobal, 3],
+        ...[OpCode.Closure, 2, OpCode.DefineGlobal, 4],
+        ...[OpCode.Nil, OpCode.Return],
+      ],
+      [1, setter, getter, 'set', 'get'],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Closure, 0, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.GetGlobal, 1, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.GetGlobal, 2, OpCode.Call, 0, OpCode.Print],
+        OpCode.Return,
+      ],
+      [maker, 'set', 'get'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['5']);
+  });
+
+  it('gives each call of the maker its own variable', () => {
+    const inner = functionOf(
+      'inner',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      ownSlot1,
+    );
+    const maker = functionOf(
+      'maker',
+      1,
+      [OpCode.Closure, 0, OpCode.Return],
+      [inner],
+      [],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Closure, 0, OpCode.Constant, 1, OpCode.Call, 1],
+        ...[OpCode.Closure, 0, OpCode.Constant, 2, OpCode.Call, 1],
+        ...[OpCode.Call, 0, OpCode.Print, OpCode.Call, 0, OpCode.Print],
+        OpCode.Return,
+      ],
+      [maker, 1, 2],
+    );
+
+    expect(execute(chunk).lines).toEqual(['2', '1']);
+  });
+
+  it('keeps the upvalues of the caller after a nested call returns', () => {
+    const quiet = functionOf('quiet', 0, [OpCode.Nil, OpCode.Return]);
+    const caller = functionOf(
+      'caller',
+      0,
+      [
+        ...[OpCode.Closure, 0, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.GetUpvalue, 0, OpCode.Return],
+      ],
+      [quiet],
+      ownSlot1,
+    );
+    const outer = functionOf(
+      'outer',
+      0,
+      [
+        ...[OpCode.Constant, 0, OpCode.Closure, 1],
+        ...[OpCode.Call, 0, OpCode.Return],
+      ],
+      ['mine', caller],
+    );
+    const chunk = chunkOf(
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [outer],
+    );
+
+    expect(execute(chunk).lines).toEqual(['mine']);
+  });
+
+  it('reaches a variable two frames out through the upvalue of a closure', () => {
+    const innermost = functionOf(
+      'innermost',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      [{ index: 0, isLocal: false }],
+    );
+    const middle = functionOf(
+      'middle',
+      0,
+      [OpCode.Closure, 0, OpCode.Return],
+      [innermost],
+      ownSlot1,
+    );
+    const outer = functionOf(
+      'outer',
+      0,
+      [
+        ...[OpCode.Constant, 0, OpCode.Closure, 1],
+        ...[OpCode.Call, 0, OpCode.Call, 0, OpCode.Return],
+      ],
+      ['deep', middle],
+    );
+    const chunk = chunkOf(
+      [...[OpCode.Closure, 0, OpCode.Call, 0], OpCode.Print, OpCode.Return],
+      [outer],
+    );
+
+    expect(execute(chunk).lines).toEqual(['deep']);
+  });
+});
+
+describe('vm: closing upvalues', () => {
+  const reader = (): CompiledFunction =>
+    functionOf(
+      'reader',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      [{ index: 0, isLocal: true }],
+    );
+
+  it('closes a local and pops it', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Closure, 1, OpCode.DefineGlobal, 2],
+        ...[OpCode.CloseUpvalue, OpCode.GetGlobal, 2, OpCode.Call, 0],
+        ...[OpCode.Print, OpCode.Return],
+      ],
+      ['x', reader(), 'read'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['x']);
+  });
+
+  it('closes only the upvalues at or above the closed slot', () => {
+    const lower = reader();
+    const upper = functionOf(
+      'upper',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      [{ index: 1, isLocal: true }],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Closure, 2, OpCode.DefineGlobal, 4],
+        ...[OpCode.Closure, 3, OpCode.DefineGlobal, 5],
+        ...[OpCode.CloseUpvalue, OpCode.Constant, 6],
+        ...[OpCode.SetLocal, 0, OpCode.Pop],
+        ...[OpCode.GetGlobal, 4, OpCode.Call, 0, OpCode.Print],
+        ...[OpCode.GetGlobal, 5, OpCode.Call, 0, OpCode.Print],
+        OpCode.Return,
+      ],
+      ['a', 'b', lower, upper, 'lower', 'upper', 'a2'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['a2', 'b']);
+  });
+
+  it('closes the right upvalues when the lower slot was captured last', () => {
+    const lower = reader();
+    const upper = functionOf(
+      'upper',
+      0,
+      [OpCode.GetUpvalue, 0, OpCode.Return],
+      [],
+      [{ index: 1, isLocal: true }],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Closure, 3, OpCode.DefineGlobal, 5],
+        ...[OpCode.Closure, 2, OpCode.DefineGlobal, 4],
+        ...[OpCode.CloseUpvalue, OpCode.Constant, 6],
+        ...[OpCode.SetLocal, 0, OpCode.Pop],
+        ...[OpCode.GetGlobal, 4, OpCode.Call, 0, OpCode.Print],
+        ...[OpCode.GetGlobal, 5, OpCode.Call, 0, OpCode.Print],
+        OpCode.Return,
+      ],
+      ['a', 'b', lower, upper, 'lower', 'upper', 'a2'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['a2', 'b']);
+  });
+
+  it('shares the upvalue of one slot between closures', () => {
+    const setter = functionOf(
+      'setter',
+      0,
+      [...[OpCode.Constant, 0, OpCode.SetUpvalue, 0], OpCode.Return],
+      ['y'],
+      [{ index: 0, isLocal: true }],
+    );
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Closure, 1, OpCode.DefineGlobal, 3],
+        ...[OpCode.Closure, 2, OpCode.DefineGlobal, 4, OpCode.CloseUpvalue],
+        ...[OpCode.GetGlobal, 3, OpCode.Call, 0, OpCode.Pop],
+        ...[OpCode.GetGlobal, 4, OpCode.Call, 0, OpCode.Print],
+        OpCode.Return,
+      ],
+      ['x', setter, reader(), 'set', 'read'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['y']);
+  });
+});
+
+describe('vm: broken closure instructions', () => {
+  it.each([
+    ['Closure without an operand', [OpCode.Closure], 'no constant at offset 1'],
+    [
+      'GetUpvalue without an index',
+      [OpCode.GetUpvalue],
+      'no upvalue index at offset 1',
+    ],
+    [
+      'SetUpvalue without an index',
+      [OpCode.Nil, OpCode.SetUpvalue],
+      'no upvalue index at offset 2',
+    ],
+    ['GetUpvalue outside a closure', [OpCode.GetUpvalue, 0], 'no upvalue 0'],
+    [
+      'SetUpvalue outside a closure',
+      [OpCode.Nil, OpCode.SetUpvalue, 0],
+      'no upvalue 0',
+    ],
+    [
+      'CloseUpvalue on an empty stack',
+      [OpCode.CloseUpvalue],
+      'the stack is empty',
+    ],
+  ])('fails loudly on %s', (_, bytes, message) => {
+    expect(() => execute(chunkOf(bytes))).toThrow(`VM bug: ${message}.`);
+  });
+
+  it('fails loudly on Closure with a constant that is not a function', () => {
+    const chunk = chunkOf([OpCode.Closure, 0], ['text']);
+
+    expect(() => execute(chunk)).toThrow('VM bug: no function at offset 1.');
+  });
+
+  it('fails loudly when a closure copies an upvalue that does not exist', () => {
+    const needy = functionOf(
+      'needy',
+      0,
+      [OpCode.Nil, OpCode.Return],
+      [],
+      [{ index: 0, isLocal: false }],
+    );
+    const chunk = chunkOf([OpCode.Closure, 0], [needy]);
+
+    expect(() => execute(chunk)).toThrow('VM bug: no upvalue 0.');
+  });
+});
+
 describe('vm: end of a run', () => {
   it('stops at Return', () => {
     const chunk = chunkOf([OpCode.Return, OpCode.Pop]);
@@ -751,7 +1133,7 @@ describe('vm: broken bytecode', () => {
   it('counts the slots of a frame from its own base', () => {
     const peek = functionOf('peek', 0, [OpCode.GetLocal, 1, OpCode.Return]);
     const chunk = chunkOf(
-      [...[OpCode.Nil, OpCode.Constant, 0], ...[OpCode.Call, 0, OpCode.Return]],
+      [...[OpCode.Nil, OpCode.Closure, 0], ...[OpCode.Call, 0, OpCode.Return]],
       [peek],
     );
 

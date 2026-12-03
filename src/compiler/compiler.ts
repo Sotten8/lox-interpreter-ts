@@ -1,4 +1,9 @@
-import { Chunk, CompiledFunction, OpCode } from '../bytecode/chunk';
+import {
+  Chunk,
+  CompiledFunction,
+  OpCode,
+  type UpvalueDescriptor,
+} from '../bytecode/chunk';
 import type {
   BinaryOperator,
   Expr,
@@ -44,15 +49,66 @@ export function compile(statements: readonly Stmt[]): Chunk {
 
 const CALLEE_SLOT = '';
 
+const GET_CODES: VariableCodes = {
+  local: OpCode.GetLocal,
+  upvalue: OpCode.GetUpvalue,
+  global: OpCode.GetGlobal,
+};
+
+const SET_CODES: VariableCodes = {
+  local: OpCode.SetLocal,
+  upvalue: OpCode.SetUpvalue,
+  global: OpCode.SetGlobal,
+};
+
+interface VariableCodes {
+  readonly local: OpCode;
+  readonly upvalue: OpCode;
+  readonly global: OpCode;
+}
+
+interface Local {
+  readonly name: string;
+  isCaptured: boolean;
+}
+
+interface FunctionState {
+  readonly enclosing: FunctionState | null;
+  readonly chunk: Chunk;
+  readonly locals: Local[];
+  readonly upvalues: UpvalueDescriptor[];
+  scopeDepth: number;
+}
+
 function unsupported(kind: string): Error {
   return new Error(`The VM does not support '${kind}' yet.`);
 }
 
+function newFunctionState(
+  enclosing: FunctionState | null,
+  slotNames: readonly string[],
+  scopeDepth: number,
+): FunctionState {
+  return {
+    enclosing,
+    chunk: new Chunk(),
+    locals: slotNames.map((name) => ({ name, isCaptured: false })),
+    upvalues: [],
+    scopeDepth,
+  };
+}
+
+function findLocal(state: FunctionState, name: string): number {
+  for (let slot = state.locals.length - 1; slot >= 0; slot--) {
+    if (state.locals[slot]?.name === name) {
+      return slot;
+    }
+  }
+  return -1;
+}
+
 class Compiler {
-  private chunk = new Chunk();
-  private locals: string[] = [];
-  private readonly enclosingLocals: string[][] = [];
-  private scopeDepth = 0;
+  private fn = newFunctionState(null, [], 0);
   private line = 1;
 
   compile(statements: readonly Stmt[]): Chunk {
@@ -60,7 +116,7 @@ class Compiler {
       this.statement(statement);
     }
     this.emit(OpCode.Return);
-    return this.chunk;
+    return this.fn.chunk;
   }
 
   private statement(stmt: Stmt): void {
@@ -97,24 +153,26 @@ class Compiler {
   }
 
   private functionDeclaration(stmt: FunctionStmt): void {
-    if (this.scopeDepth > 0) {
-      this.locals.push(stmt.name.lexeme);
+    if (this.fn.scopeDepth > 0) {
+      this.fn.locals.push({ name: stmt.name.lexeme, isCaptured: false });
     }
     const compiled = this.functionBody(stmt);
-    this.emit(OpCode.Constant, this.chunk.addConstant(compiled));
-    if (this.scopeDepth === 0) {
-      this.emit(OpCode.DefineGlobal, this.chunk.addConstant(stmt.name.lexeme));
+    this.emit(OpCode.Closure, this.fn.chunk.addConstant(compiled));
+    if (this.fn.scopeDepth === 0) {
+      this.emit(
+        OpCode.DefineGlobal,
+        this.fn.chunk.addConstant(stmt.name.lexeme),
+      );
     }
   }
 
   private functionBody(stmt: FunctionStmt): CompiledFunction {
-    const outerChunk = this.chunk;
-    const outerLocals = this.locals;
-    const outerDepth = this.scopeDepth;
-    this.enclosingLocals.push(outerLocals);
-    this.chunk = new Chunk();
-    this.locals = [CALLEE_SLOT, ...stmt.params.map((param) => param.lexeme)];
-    this.scopeDepth = 1;
+    const enclosing = this.fn;
+    const slotNames = [
+      CALLEE_SLOT,
+      ...stmt.params.map((param) => param.lexeme),
+    ];
+    this.fn = newFunctionState(enclosing, slotNames, 1);
     for (const statement of stmt.body) {
       this.statement(statement);
     }
@@ -122,12 +180,10 @@ class Compiler {
     const compiled = new CompiledFunction(
       stmt.name.lexeme,
       stmt.params.length,
-      this.chunk,
+      this.fn.chunk,
+      this.fn.upvalues,
     );
-    this.chunk = outerChunk;
-    this.locals = outerLocals;
-    this.scopeDepth = outerDepth;
-    this.enclosingLocals.pop();
+    this.fn = enclosing;
     return compiled;
   }
 
@@ -155,7 +211,7 @@ class Compiler {
   }
 
   private whileStatement(stmt: WhileStmt): void {
-    const loopStart = this.chunk.code.length;
+    const loopStart = this.fn.chunk.code.length;
     this.expression(stmt.condition);
     const exitJump = this.emitJump(OpCode.JumpIfFalse);
     this.emit(OpCode.Pop);
@@ -171,23 +227,26 @@ class Compiler {
     } else {
       this.expression(stmt.initializer);
     }
-    if (this.scopeDepth > 0) {
-      this.locals.push(stmt.name.lexeme);
+    if (this.fn.scopeDepth > 0) {
+      this.fn.locals.push({ name: stmt.name.lexeme, isCaptured: false });
     } else {
-      this.emit(OpCode.DefineGlobal, this.chunk.addConstant(stmt.name.lexeme));
+      this.emit(
+        OpCode.DefineGlobal,
+        this.fn.chunk.addConstant(stmt.name.lexeme),
+      );
     }
   }
 
   private block(statements: readonly Stmt[]): void {
-    const outerLocals = this.locals.length;
-    this.scopeDepth++;
+    const outerLocals = this.fn.locals.length;
+    this.fn.scopeDepth++;
     for (const statement of statements) {
       this.statement(statement);
     }
-    this.scopeDepth--;
-    while (this.locals.length > outerLocals) {
-      this.locals.pop();
-      this.emit(OpCode.Pop);
+    this.fn.scopeDepth--;
+    while (this.fn.locals.length > outerLocals) {
+      const local = this.fn.locals.pop();
+      this.emit(local?.isCaptured ? OpCode.CloseUpvalue : OpCode.Pop);
     }
   }
 
@@ -211,11 +270,11 @@ class Compiler {
         this.emit(...BINARY_CODE[expr.operator.type]);
         return;
       case 'variable':
-        this.namedVariable(expr.name, OpCode.GetLocal, OpCode.GetGlobal);
+        this.namedVariable(expr.name, GET_CODES);
         return;
       case 'assign':
         this.expression(expr.value);
-        this.namedVariable(expr.name, OpCode.SetLocal, OpCode.SetGlobal);
+        this.namedVariable(expr.name, SET_CODES);
         return;
       case 'logical':
         this.logical(expr);
@@ -241,17 +300,48 @@ class Compiler {
     this.patchJump(endJump);
   }
 
-  private namedVariable(name: Token, local: OpCode, global: OpCode): void {
+  private namedVariable(name: Token, codes: VariableCodes): void {
     this.line = name.line;
-    const slot = this.locals.lastIndexOf(name.lexeme);
-    if (slot === -1) {
-      if (this.enclosingLocals.some((outer) => outer.includes(name.lexeme))) {
-        throw unsupported('closure');
-      }
-      this.emit(global, this.chunk.addConstant(name.lexeme));
-    } else {
-      this.emit(local, slot);
+    const slot = findLocal(this.fn, name.lexeme);
+    if (slot !== -1) {
+      this.emit(codes.local, slot);
+      return;
     }
+    const upvalue = this.resolveUpvalue(this.fn, name.lexeme);
+    if (upvalue !== -1) {
+      this.emit(codes.upvalue, upvalue);
+      return;
+    }
+    this.emit(codes.global, this.fn.chunk.addConstant(name.lexeme));
+  }
+
+  private resolveUpvalue(state: FunctionState, name: string): number {
+    const enclosing = state.enclosing;
+    if (enclosing === null) {
+      return -1;
+    }
+    const slot = findLocal(enclosing, name);
+    const local = enclosing.locals[slot];
+    if (local !== undefined) {
+      local.isCaptured = true;
+      return this.addUpvalue(state, { index: slot, isLocal: true });
+    }
+    const outer = this.resolveUpvalue(enclosing, name);
+    if (outer !== -1) {
+      return this.addUpvalue(state, { index: outer, isLocal: false });
+    }
+    return -1;
+  }
+
+  private addUpvalue(state: FunctionState, wanted: UpvalueDescriptor): number {
+    const existing = state.upvalues.findIndex(
+      (upvalue) =>
+        upvalue.index === wanted.index && upvalue.isLocal === wanted.isLocal,
+    );
+    if (existing !== -1) {
+      return existing;
+    }
+    return state.upvalues.push(wanted) - 1;
   }
 
   private literal(value: LiteralValue): void {
@@ -260,22 +350,22 @@ class Compiler {
     } else if (typeof value === 'boolean') {
       this.emit(value ? OpCode.True : OpCode.False);
     } else {
-      this.emit(OpCode.Constant, this.chunk.addConstant(value));
+      this.emit(OpCode.Constant, this.fn.chunk.addConstant(value));
     }
   }
 
   private emitJump(opcode: OpCode): number {
     this.emit(opcode, 0);
-    return this.chunk.code.length - 1;
+    return this.fn.chunk.code.length - 1;
   }
 
   private patchJump(operand: number): void {
-    this.chunk.code[operand] = this.chunk.code.length;
+    this.fn.chunk.code[operand] = this.fn.chunk.code.length;
   }
 
   private emit(...bytes: number[]): void {
     for (const byte of bytes) {
-      this.chunk.write(byte, this.line);
+      this.fn.chunk.write(byte, this.line);
     }
   }
 }
