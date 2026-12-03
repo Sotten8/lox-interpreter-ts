@@ -8,6 +8,7 @@ import {
 import type { RuntimeError } from '../../../src/common/errors';
 import type { LoxValue } from '../../../src/runtime/values';
 import { VM } from '../../../src/vm/vm';
+import { VmClass, VmInstance } from '../../../src/vm/vm-class';
 
 interface Execution {
   readonly lines: string[];
@@ -1138,5 +1139,116 @@ describe('vm: broken bytecode', () => {
     );
 
     expect(() => execute(chunk)).toThrow('VM bug: no local at offset 1.');
+  });
+});
+
+describe('vm: classes', () => {
+  it('pushes a class with the name from the constants', () => {
+    const chunk = chunkOf(
+      [OpCode.Class, 0, OpCode.Print, OpCode.Return],
+      ['Lantern'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['Lantern']);
+  });
+
+  it('replaces a called class with its instance', () => {
+    const chunk = chunkOf(
+      [...[OpCode.Class, 0, OpCode.Call, 0], ...[OpCode.Print, OpCode.Return]],
+      ['Lantern'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['Lantern instance']);
+  });
+
+  it('keeps the values under a called class', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.True, OpCode.Class, 0, OpCode.Call, 0],
+        ...[OpCode.Pop, OpCode.Print, OpCode.Return],
+      ],
+      ['Lantern'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['true']);
+  });
+});
+
+describe('vm: properties', () => {
+  const instanceChunk = (bytes: number[], constants: LoxValue[]): Chunk =>
+    chunkOf(bytes, [new VmInstance(new VmClass('Lantern')), ...constants]);
+
+  it('reads a field of an instance', () => {
+    const chunk = instanceChunk(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 2, OpCode.SetProperty, 1],
+        ...[OpCode.Pop, OpCode.Constant, 0, OpCode.GetProperty, 1],
+        ...[OpCode.Print, OpCode.Return],
+      ],
+      ['wick', 'cotton'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['cotton']);
+  });
+
+  it('leaves only the value after SetProperty', () => {
+    const chunk = instanceChunk(
+      [
+        ...[OpCode.True, OpCode.Constant, 0, OpCode.Constant, 2],
+        ...[OpCode.SetProperty, 1, OpCode.Print, OpCode.Print, OpCode.Return],
+      ],
+      ['wick', 'cotton'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['cotton', 'true']);
+  });
+
+  it('keeps the instance on the stack after CheckInstance', () => {
+    const chunk = instanceChunk(
+      [OpCode.Constant, 0, OpCode.CheckInstance, OpCode.Print, OpCode.Return],
+      [],
+    );
+
+    expect(execute(chunk)).toEqual({
+      lines: ['Lantern instance'],
+      error: null,
+    });
+  });
+
+  it.each([
+    [
+      'GetProperty on a value that is not an instance',
+      [OpCode.Nil, OpCode.GetProperty, 0],
+      'Only instances have properties.',
+    ],
+    [
+      'CheckInstance on a value that is not an instance',
+      [OpCode.Nil, OpCode.CheckInstance],
+      'Only instances have fields.',
+    ],
+  ])('reports %s', (_, bytes, message) => {
+    const { error } = execute(chunkOf([...bytes, OpCode.Return], ['wick']));
+
+    expect(error?.message).toBe(message);
+  });
+
+  it('reports a missing field', () => {
+    const chunk = instanceChunk(
+      [OpCode.Constant, 0, OpCode.GetProperty, 1, OpCode.Return],
+      ['wick'],
+    );
+
+    expect(execute(chunk).error?.message).toBe("Undefined property 'wick'.");
+  });
+
+  it('treats SetProperty without an instance as its own bug', () => {
+    const chunk = chunkOf(
+      [OpCode.Nil, OpCode.True, OpCode.SetProperty, 0, OpCode.Return],
+      ['wick'],
+    );
+
+    expect(() => execute(chunk)).toThrow(
+      new Error('VM bug: no instance to set a field on.'),
+    );
   });
 });
