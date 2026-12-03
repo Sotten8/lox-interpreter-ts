@@ -843,3 +843,202 @@ describe.each(BACKENDS)('%s: runtime errors', (backend) => {
     });
   });
 });
+
+describe.each(BACKENDS)('%s: classes', (backend) => {
+  it.each([
+    ['prints a class as its name', 'class Teapot {} print Teapot;', ['Teapot']],
+    [
+      'prints an instance with the class name',
+      'class Teapot {} print Teapot();',
+      ['Teapot instance'],
+    ],
+    [
+      'creates a new instance on every call',
+      'class Cup {} print Cup() == Cup();',
+      ['false'],
+    ],
+    [
+      'keeps the identity of an instance',
+      'class Cup {} var a = Cup(); var b = a; print a == b;',
+      ['true'],
+    ],
+    [
+      'keeps a class equal to itself',
+      'class Cup {} print Cup == Cup;',
+      ['true'],
+    ],
+    [
+      'declares a class in a block',
+      '{ class Jar {} print Jar(); }',
+      ['Jar instance'],
+    ],
+    [
+      'returns a class declared in a function',
+      'fun make() { class Pot {} return Pot; } print make();',
+      ['Pot'],
+    ],
+    [
+      'captures a local class in a function',
+      '{ class Mug {} fun f() { return Mug(); } print f(); }',
+      ['Mug instance'],
+    ],
+    [
+      'treats an instance as true',
+      'class Cup {} if (Cup()) print "yes";',
+      ['yes'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it('forgets a class declared in a block', () => {
+    expectRuntimeError(
+      backend,
+      '{ class Jar {} }\nprint Jar;',
+      2,
+      "Undefined variable 'Jar'.",
+    );
+  });
+
+  it('rejects arguments for a class without an initializer', () => {
+    expectRuntimeError(
+      backend,
+      'class Cup {}\nCup(1);',
+      2,
+      'Expected 0 arguments but got 1.',
+    );
+  });
+
+  it('rejects a call of an instance', () => {
+    expectRuntimeError(
+      backend,
+      'class Cup {}\nCup()();',
+      2,
+      'Can only call functions and classes.',
+    );
+  });
+
+  it('creates an instance at the deepest allowed call', () => {
+    const source =
+      'class Cup {} fun dive(n) { if (n > 0) return dive(n - 1); return Cup(); } print dive(199);';
+
+    expectOutput(backend, source, ['Cup instance']);
+  });
+});
+
+describe.each(BACKENDS)('%s: fields', (backend) => {
+  const box = 'class Box {} var box = Box(); ';
+
+  it.each([
+    [
+      'reads a field that was set',
+      'box.item = "map"; print box.item;',
+      ['map'],
+    ],
+    ['gives the assigned value', 'print box.size = 3;', ['3']],
+    [
+      'replaces a field',
+      'box.size = 1; box.size = box.size + 1; print box.size;',
+      ['2'],
+    ],
+    [
+      'assigns a chain from the right',
+      'box.a = box.b = 8; print box.a; print box.b;',
+      ['8', '8'],
+    ],
+    ['keeps a nil field', 'box.item = nil; print box.item;', ['nil']],
+    ['keeps a false field', 'box.item = false; print box.item;', ['false']],
+    [
+      'keeps fields of two instances apart',
+      'var other = Box(); box.n = 1; other.n = 2; print box.n; print other.n;',
+      ['1', '2'],
+    ],
+    [
+      'reads a field of a field',
+      'box.inner = Box(); box.inner.n = 5; print box.inner.n;',
+      ['5'],
+    ],
+    [
+      'calls a function kept in a field',
+      'fun hello() { return "hello"; } box.greet = hello; print box.greet();',
+      ['hello'],
+    ],
+    [
+      'changes a field through a closure',
+      'fun fill() { box.item = "key"; } fill(); print box.item;',
+      ['key'],
+    ],
+    [
+      'accepts a field named like a JavaScript property',
+      'box.__proto__ = 4; print box.__proto__;',
+      ['4'],
+    ],
+    [
+      'evaluates the object before the value',
+      'fun pick() { print "object"; return box; } fun make() { print "value"; return 1; } pick().n = make();',
+      ['object', 'value'],
+    ],
+  ])('%s', (_, statements, output) => {
+    expectOutput(backend, box + statements, output);
+  });
+
+  it.each(['missing', 'constructor', 'toString'])(
+    'reports the undefined property %s',
+    (name) => {
+      expectRuntimeError(
+        backend,
+        `${box}\nprint box.${name};`,
+        2,
+        `Undefined property '${name}'.`,
+      );
+    },
+  );
+
+  const targets = [
+    ['a number', '4'],
+    ['a string', '"text"'],
+    ['nil', 'nil'],
+    ['a boolean', 'true'],
+    ['a function', 'clock'],
+    ['a class', 'Box'],
+  ];
+
+  it.each(targets)('rejects reading a property of %s', (_, target) => {
+    expectRuntimeError(
+      backend,
+      `${box}\nprint ${target}.size;`,
+      2,
+      'Only instances have properties.',
+    );
+  });
+
+  it.each(targets)('rejects setting a field of %s', (_, target) => {
+    expectRuntimeError(
+      backend,
+      `${box}var target = ${target};\ntarget.size = 1;`,
+      2,
+      'Only instances have fields.',
+    );
+  });
+
+  it('does not evaluate the value when the target has no fields', () => {
+    const source =
+      'fun make() { print "value"; return 1; }\nvar n = 4;\nn.size = make();';
+
+    expect(run(source, { backend })).toEqual({
+      output: [],
+      errors: ['Only instances have fields.\n[line 3]'],
+      exitCode: 70,
+    });
+  });
+
+  it.each([
+    ['a read', 'print box\n.\nmissing;', 4, "Undefined property 'missing'."],
+    ['a write', 'nil\n.size\n= 1;', 3, 'Only instances have fields.'],
+  ])(
+    'gives %s the line of the property name',
+    (_, statements, line, message) => {
+      expectRuntimeError(backend, `${box}\n${statements}`, line, message);
+    },
+  );
+});
