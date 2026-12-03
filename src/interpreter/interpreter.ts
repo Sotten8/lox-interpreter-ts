@@ -32,7 +32,10 @@ import {
 import {
   RuntimeError,
   notCallable,
+  onlyInstancesHaveFields,
+  onlyInstancesHaveProperties,
   stackOverflow,
+  undefinedProperty,
   wrongArity,
 } from '../common/errors';
 import { DEFAULT_MAX_CALL_DEPTH } from '../runtime/limits';
@@ -234,10 +237,7 @@ export class Interpreter {
     ) as LoxInstance;
     const method = superclass.findMethod(expr.method.lexeme);
     if (method === undefined) {
-      throw new RuntimeError(
-        expr.method.line,
-        `Undefined property '${expr.method.lexeme}'.`,
-      );
+      throw undefinedProperty(expr.method.line, expr.method.lexeme);
     }
     return method.bind(object);
   }
@@ -245,7 +245,7 @@ export class Interpreter {
   private evaluateGet(expr: GetExpr): LoxValue {
     const object = this.evaluate(expr.object);
     if (!(object instanceof LoxInstance)) {
-      throw new RuntimeError(expr.name.line, 'Only instances have properties.');
+      throw onlyInstancesHaveProperties(expr.name.line);
     }
     return object.get(expr.name);
   }
@@ -253,7 +253,7 @@ export class Interpreter {
   private evaluateSet(expr: SetExpr): LoxValue {
     const object = this.evaluate(expr.object);
     if (!(object instanceof LoxInstance)) {
-      throw new RuntimeError(expr.name.line, 'Only instances have fields.');
+      throw onlyInstancesHaveFields(expr.name.line);
     }
     const value = this.evaluate(expr.value);
     object.set(expr.name, value);

@@ -5,7 +5,10 @@ import {
   formatCompileError,
   formatRuntimeError,
   notCallable,
+  onlyInstancesHaveFields,
+  onlyInstancesHaveProperties,
   stackOverflow,
+  undefinedProperty,
   undefinedVariable,
   wrongArity,
 } from '../../../src/common/errors';
@@ -107,6 +110,42 @@ describe('stackOverflow', () => {
 
   it('is a runtime error', () => {
     expect(stackOverflow(1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('onlyInstancesHaveProperties', () => {
+  it('names properties and keeps the line', () => {
+    expect(formatRuntimeError(onlyInstancesHaveProperties(3))).toBe(
+      'Only instances have properties.\n[line 3]',
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(onlyInstancesHaveProperties(1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('onlyInstancesHaveFields', () => {
+  it('names fields and keeps the line', () => {
+    expect(formatRuntimeError(onlyInstancesHaveFields(8))).toBe(
+      'Only instances have fields.\n[line 8]',
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(onlyInstancesHaveFields(1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('undefinedProperty', () => {
+  it('names the property and keeps the line', () => {
+    expect(formatRuntimeError(undefinedProperty(12, 'weight'))).toBe(
+      "Undefined property 'weight'.\n[line 12]",
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(undefinedProperty(1, 'weight')).toBeInstanceOf(RuntimeError);
   });
 });
 

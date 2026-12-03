@@ -1,4 +1,4 @@
-import { RuntimeError } from '../common/errors';
+import { undefinedProperty } from '../common/errors';
 import type { Token } from '../syntax/token';
 import { INIT_NAME } from '../syntax/reserved-names';
 import { LoxCallable, type LoxFunction } from './callable';
@@ -68,7 +68,7 @@ export class LoxInstance {
     if (method !== undefined) {
       return method.bind(this);
     }
-    throw new RuntimeError(name.line, `Undefined property '${name.lexeme}'.`);
+    throw undefinedProperty(name.line, name.lexeme);
   }
 
   set(name: Token, value: LoxValue): void {
