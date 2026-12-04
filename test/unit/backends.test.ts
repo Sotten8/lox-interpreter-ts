@@ -1042,3 +1042,353 @@ describe.each(BACKENDS)('%s: fields', (backend) => {
     },
   );
 });
+
+describe.each(BACKENDS)('%s: methods', (backend) => {
+  it.each([
+    [
+      'calls a method of an instance',
+      'class Bell { ring() { return "dong"; } } print Bell().ring();',
+      ['dong'],
+    ],
+    [
+      'passes arguments to a method',
+      'class Sum { of(a, b) { return a - b; } } print Sum().of(10, 3);',
+      ['7'],
+    ],
+    [
+      'keeps the values around a method call',
+      'class Bell { ring() { return "dong"; } } print "ding-" + Bell().ring() + "!";',
+      ['ding-dong!'],
+    ],
+    [
+      'returns nil from a method without return',
+      'class Bell { ring() {} } print Bell().ring();',
+      ['nil'],
+    ],
+    [
+      'prints a method as a function',
+      'class Bell { ring() {} } print Bell().ring;',
+      ['<fn ring>'],
+    ],
+    [
+      'lets a field hide a method',
+      'class Bell { ring() { return 1; } } var b = Bell(); b.ring = "mute"; print b.ring;',
+      ['mute'],
+    ],
+    [
+      'calls a function kept in a field with the name of a method',
+      'class Bell { ring() { return 1; } } fun other() { return 2; } var b = Bell(); b.ring = other; print b.ring();',
+      ['2'],
+    ],
+    [
+      'shares a method between instances',
+      'class Tag { show() { print this.id; } } var a = Tag(); a.id = "a1"; var b = Tag(); b.id = "b2"; a.show(); b.show();',
+      ['a1', 'b2'],
+    ],
+    [
+      'keeps methods of two classes apart',
+      'class Cat { say() { print "purr"; } } class Owl { say() { print "hoot"; } } Cat().say(); Owl().say();',
+      ['purr', 'hoot'],
+    ],
+    [
+      'uses the last of two methods with one name',
+      'class Twice { a() { return 1; } a() { return 2; } } print Twice().a();',
+      ['2'],
+    ],
+    [
+      'makes a new bound method on every read',
+      'class Bell { ring() {} } var b = Bell(); print b.ring == b.ring;',
+      ['false'],
+    ],
+    [
+      'keeps a bound method equal to itself',
+      'class Bell { ring() {} } var r = Bell().ring; print r == r;',
+      ['true'],
+    ],
+    [
+      'treats a bound method as true',
+      'class Bell { ring() {} } if (Bell().ring) print "yes";',
+      ['yes'],
+    ],
+    [
+      'sees a global declared after the class',
+      'class Peek { look() { print hidden; } } var hidden = "found"; Peek().look();',
+      ['found'],
+    ],
+    [
+      'closes over a variable of the enclosing block',
+      '{ var word = "inside"; class Echo { say() { print word; } } Echo().say(); }',
+      ['inside'],
+    ],
+    [
+      'keeps a variable of a function that returned',
+      'fun build() { var word = "kept"; class Echo { say() { print word; } } return Echo(); } build().say();',
+      ['kept'],
+    ],
+    [
+      'names its own global class',
+      'class Seed { grow() { return Seed(); } } print Seed().grow();',
+      ['Seed instance'],
+    ],
+    [
+      'names its own local class',
+      '{ class Seed { grow() { return Seed(); } } print Seed().grow(); }',
+      ['Seed instance'],
+    ],
+    [
+      'leaves later locals in their places after a local class',
+      '{ class Seed { a() {} b() {} } var after = "next"; print after; print Seed; }',
+      ['next', 'Seed'],
+    ],
+    [
+      'calls itself through this',
+      'class Down { from(n) { if (n > 0) { print n; this.from(n - 1); } } } Down().from(3);',
+      ['3', '2', '1'],
+    ],
+    [
+      'accepts a method named like a JavaScript property',
+      'class Odd { toString() { return "own"; } constructor() { return "built"; } } print Odd().toString(); print Odd().constructor();',
+      ['own', 'built'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    [
+      'too few arguments',
+      'class Sum { of(a) {} }\nSum().of();',
+      'Expected 1 arguments but got 0.',
+    ],
+    [
+      'too many arguments',
+      'class Sum { of() {} }\nSum().of(1);',
+      'Expected 0 arguments but got 1.',
+    ],
+    [
+      'a missing method',
+      'class Sum {}\nSum().of();',
+      "Undefined property 'of'.",
+    ],
+    [
+      'an error inside it',
+      'class Sum { of() {\nreturn -nil; } } Sum().of();',
+      'Operand must be a number.',
+    ],
+  ])('reports a method call with %s', (_, source, message) => {
+    expectRuntimeError(backend, source, 2, message);
+  });
+
+  it('reads the method before it evaluates the arguments', () => {
+    const source =
+      'fun arg() { print "argument"; }\nclass Sum {} Sum().of(arg());';
+
+    expect(run(source, { backend })).toEqual({
+      output: [],
+      errors: ["Undefined property 'of'.\n[line 2]"],
+      exitCode: 70,
+    });
+  });
+});
+
+describe.each(BACKENDS)('%s: this', (backend) => {
+  it.each([
+    [
+      'is the instance of the method',
+      'class Me { self() { return this; } } var me = Me(); print me.self() == me;',
+      ['true'],
+    ],
+    [
+      'writes a field of the instance',
+      'class Pin { set(v) { this.v = v; } } var p = Pin(); p.set(42); print p.v;',
+      ['42'],
+    ],
+    [
+      'stays with a method taken out of the instance',
+      'class Tag { show() { print this.id; } } var t = Tag(); t.id = "t7"; var show = t.show; show();',
+      ['t7'],
+    ],
+    [
+      'stays with a method stored in another instance',
+      'class Tag { show() { print this.id; } } var a = Tag(); a.id = "first"; var b = Tag(); b.id = "second"; b.borrowed = a.show; b.borrowed();',
+      ['first'],
+    ],
+    [
+      'reaches a function inside a method',
+      'class Tag { show() { fun inner() { return this.id; } return inner(); } } var t = Tag(); t.id = "deep"; print t.show();',
+      ['deep'],
+    ],
+    [
+      'lives in a function that left its method',
+      'class Tag { reader() { fun read() { return this.id; } return read; } } var t = Tag(); t.id = "gone"; var read = t.reader(); print read();',
+      ['gone'],
+    ],
+    [
+      'reaches a function two levels down',
+      'class Tag { show() { fun a() { fun b() { return this.id; } return b(); } return a(); } } var t = Tag(); t.id = "far"; print t.show();',
+      ['far'],
+    ],
+    [
+      'belongs to the nearest class',
+      'class Outer { run() { class Inner { who() { return this; } } print Inner().who(); print this; } } Outer().run();',
+      ['Inner instance', 'Outer instance'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+});
+
+describe.each(BACKENDS)('%s: initializers', (backend) => {
+  const pair = 'class Pair { init(a, b) { this.a = a; this.b = b; } } ';
+
+  it.each([
+    [
+      'runs when an instance is created',
+      'class Bell { init() { print "made"; } } Bell(); Bell();',
+      ['made', 'made'],
+    ],
+    [
+      'receives the arguments of the call',
+      pair + 'var p = Pair(1, 2); print p.a; print p.b;',
+      ['1', '2'],
+    ],
+    ['gives the instance', pair + 'print Pair(1, 2);', ['Pair instance']],
+    [
+      'keeps the values around the new instance',
+      pair + 'print "a=" + Pair("x", "y").a;',
+      ['a=x'],
+    ],
+    [
+      'ends at a bare return and still gives the instance',
+      'class Gate { init(open) { if (!open) return; print "open"; } } print Gate(false); print Gate(true);',
+      ['Gate instance', 'open', 'Gate instance'],
+    ],
+    [
+      'gives the instance when it is called as a method',
+      'class Box { init() {} } var b = Box(); print b.init() == b;',
+      ['true'],
+    ],
+    [
+      'gives the instance after a bare return in a direct call',
+      'class Box { init() { return; } } var b = Box(); print b.init() == b;',
+      ['true'],
+    ],
+    [
+      'runs again on the same instance',
+      'class Count { init() { this.n = 0; } } var c = Count(); c.n = 5; c.init(); print c.n;',
+      ['0'],
+    ],
+    [
+      'stays bound when it is taken out',
+      'class Box { init() {} } var b = Box(); var again = b.init; print again() == b;',
+      ['true'],
+    ],
+    [
+      'gives the instance although a closure captured this',
+      'class Box { init() { fun me() { return this; } this.me = me; } } var b = Box(); print b.me() == b;',
+      ['true'],
+    ],
+    [
+      'allows a function inside it to return a value',
+      'class Box { init() { fun three() { return 3; } print three(); } } Box();',
+      ['3'],
+    ],
+    [
+      'is an ordinary function outside a class',
+      'fun init(n) { return n * 2; } print init(4);',
+      ['8'],
+    ],
+    [
+      'does not change what other methods return',
+      'class Box { init() {} size() { return 7; } } print Box().size();',
+      ['7'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    ['too few', 'Pair(1);', 'Expected 2 arguments but got 1.'],
+    ['too many', 'Pair(1, 2, 3);', 'Expected 2 arguments but got 3.'],
+  ])('rejects %s arguments', (_, call, message) => {
+    expectRuntimeError(backend, `${pair}\n${call}`, 2, message);
+  });
+
+  it('checks the arguments before it runs', () => {
+    expect(
+      run('class Bell { init(a) { print "ran"; } } Bell();', { backend }),
+    ).toMatchObject({ output: [], exitCode: 70 });
+  });
+
+  it('reports an error inside it on its own line', () => {
+    expectRuntimeError(
+      backend,
+      'class Bad { init() {\n-"x"; } }\nBad();',
+      2,
+      'Operand must be a number.',
+    );
+  });
+});
+
+describe.each(BACKENDS)('%s: depth of method calls', (backend) => {
+  const paths: [string, (n: number) => string][] = [
+    [
+      'methods',
+      (n) => `class A { m(n) { if (n > 0) this.m(n - 1); } } A().m(${n});`,
+    ],
+    [
+      'initializers',
+      (n) => `class A { init(n) { if (n > 0) A(n - 1); } } A(${n});`,
+    ],
+    [
+      'init called as a method',
+      (n) =>
+        `class A { init(n) { if (n > 0) this.init(n - 1); } } A(0).init(${n});`,
+    ],
+  ];
+
+  it.each(paths)('allows %s nested up to the limit', (_, program) => {
+    expect(run(program(2), { backend, maxCallDepth: 3 })).toEqual({
+      output: [],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it.each(paths)('limits the depth of %s', (_, program) => {
+    expect(run(program(3), { backend, maxCallDepth: 3 })).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 1]'],
+      exitCode: 70,
+    });
+  });
+
+  it('counts init as a nested call', () => {
+    const source = 'class A { init() {} }\nfun f() { return A(); }\nf();';
+
+    expect(run(source, { backend, maxCallDepth: 1 })).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 2]'],
+      exitCode: 70,
+    });
+  });
+
+  it('does not count a class without init as a nested call', () => {
+    const source = 'class A {} fun f() { return A(); } print f();';
+
+    expect(run(source, { backend, maxCallDepth: 1 })).toEqual({
+      output: ['A instance'],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it('stops a class whose init creates the class again', () => {
+    expectRuntimeError(
+      backend,
+      'class Mirror {\ninit() { Mirror(); } }\nMirror();',
+      2,
+      'Stack overflow.',
+    );
+  });
+});
