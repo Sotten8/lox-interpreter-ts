@@ -1252,3 +1252,78 @@ describe('vm: properties', () => {
     );
   });
 });
+
+describe('vm: methods', () => {
+  const returning = (bytes: number[], constants: LoxValue[] = []) =>
+    new CompiledFunction('glow', 0, chunkOf(bytes, constants));
+  const self = returning([OpCode.GetLocal, 0, OpCode.Return]);
+  const lit = returning([OpCode.Constant, 0, OpCode.Return], ['lit']);
+  const withMethod = (
+    bytes: number[],
+    method: CompiledFunction,
+    name = 'glow',
+  ): Chunk =>
+    chunkOf(
+      [
+        ...[OpCode.Class, 0, OpCode.Closure, 1, OpCode.Method, 2],
+        ...bytes,
+        OpCode.Return,
+      ],
+      ['Lantern', method, name],
+    );
+
+  it('leaves the class on the stack after Method', () => {
+    expect(execute(withMethod([OpCode.Print], lit))).toEqual({
+      lines: ['Lantern'],
+      error: null,
+    });
+  });
+
+  it('calls a method read from an instance', () => {
+    const bytes = [
+      ...[OpCode.Call, 0, OpCode.GetProperty, 2],
+      ...[OpCode.Call, 0, OpCode.Print],
+    ];
+
+    expect(execute(withMethod(bytes, lit)).lines).toEqual(['lit']);
+  });
+
+  it('puts the instance into the first slot of a method', () => {
+    const bytes = [
+      ...[OpCode.Call, 0, OpCode.GetProperty, 2],
+      ...[OpCode.Call, 0, OpCode.Print],
+    ];
+
+    expect(execute(withMethod(bytes, self)).lines).toEqual([
+      'Lantern instance',
+    ]);
+  });
+
+  it('runs init when the class is called', () => {
+    const init = returning(
+      [OpCode.Constant, 0, OpCode.Print, OpCode.GetLocal, 0, OpCode.Return],
+      ['started'],
+    );
+
+    expect(
+      execute(withMethod([OpCode.Call, 0, OpCode.Print], init, 'init')).lines,
+    ).toEqual(['started', 'Lantern instance']);
+  });
+
+  it.each([
+    [
+      'a value that is not a closure',
+      [OpCode.Class, 0, OpCode.Nil, OpCode.Method, 1],
+    ],
+    [
+      'a target that is not a class',
+      [OpCode.Nil, OpCode.Closure, 2, OpCode.Method, 1],
+    ],
+  ])('treats Method with %s as its own bug', (_, bytes) => {
+    const chunk = chunkOf([...bytes, OpCode.Return], ['Lantern', 'glow', lit]);
+
+    expect(() => execute(chunk)).toThrow(
+      new Error("VM bug: no class and method for 'glow'."),
+    );
+  });
+});

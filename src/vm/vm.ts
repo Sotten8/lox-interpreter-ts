@@ -1,6 +1,6 @@
 import { CompiledFunction, OpCode, type Chunk } from '../bytecode/chunk';
 import { Closure, Upvalue } from './closure';
-import { VmClass, VmInstance } from './vm-class';
+import { BoundMethod, VmClass, VmInstance } from './vm-class';
 import {
   RuntimeError,
   notCallable,
@@ -230,6 +230,9 @@ export class VM {
         case OpCode.SetProperty:
           this.setProperty(this.readName(chunk, ip++));
           break;
+        case OpCode.Method:
+          this.defineMethod(this.readName(chunk, ip++));
+          break;
         default:
           throw new Error(
             `VM bug: unknown instruction ${instruction} at offset ${offset}.`,
@@ -239,9 +242,11 @@ export class VM {
   }
 
   private prepareCall(argCount: number, line: number): Closure | null {
-    const callee = this.valueAt(this.stack.length - 1 - argCount);
+    const calleeSlot = this.stack.length - 1 - argCount;
+    const callee = this.valueAt(calleeSlot);
     if (!(
       callee instanceof Closure ||
+      callee instanceof BoundMethod ||
       callee instanceof NativeObject ||
       callee instanceof VmClass
     )) {
@@ -256,14 +261,35 @@ export class VM {
       this.stack.push(callee.implementation(args));
       return null;
     }
-    if (callee instanceof VmClass) {
-      this.stack[this.stack.length - 1 - argCount] = new VmInstance(callee);
-      return null;
-    }
-    if (this.frames.length >= this.maxCallDepth) {
+    const closure = this.fillCalleeSlot(callee, calleeSlot);
+    if (closure !== null && this.frames.length >= this.maxCallDepth) {
       throw stackOverflow(line);
     }
-    return callee;
+    return closure;
+  }
+
+  private fillCalleeSlot(
+    callee: Closure | BoundMethod | VmClass,
+    slot: number,
+  ): Closure | null {
+    if (callee instanceof Closure) {
+      return callee;
+    }
+    if (callee instanceof BoundMethod) {
+      this.stack[slot] = callee.receiver;
+      return callee.method;
+    }
+    this.stack[slot] = new VmInstance(callee);
+    return callee.initializer ?? null;
+  }
+
+  private defineMethod(name: string): void {
+    const method = this.pop();
+    const target = this.peek();
+    if (!(method instanceof Closure && target instanceof VmClass)) {
+      throw new Error(`VM bug: no class and method for '${name}'.`);
+    }
+    target.methods.set(name, method);
   }
 
   private getProperty(name: string, line: number): void {
@@ -271,11 +297,16 @@ export class VM {
     if (!(object instanceof VmInstance)) {
       throw onlyInstancesHaveProperties(line);
     }
-    const value = object.fields.get(name);
-    if (value === undefined) {
+    const field = object.fields.get(name);
+    if (field !== undefined) {
+      this.stack.push(field);
+      return;
+    }
+    const method = object.loxClass.methods.get(name);
+    if (method === undefined) {
       throw undefinedProperty(line, name);
     }
-    this.stack.push(value);
+    this.stack.push(new BoundMethod(object, method));
   }
 
   private setProperty(name: string): void {
