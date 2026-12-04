@@ -659,6 +659,16 @@ describe.each(BACKENDS)('%s: closures', (backend) => {
       'var f1; var f2; for (var i = 0; i < 2; i = i + 1) { fun g() { return i; } if (i == 0) f1 = g; else f2 = g; } print f1(); print f2();',
       ['2', '2'],
     ],
+    [
+      'keeps both captured variables after the function returned',
+      'fun make() { var a = "left"; var b = "right"; fun both() { print a; print b; } return both; } make()();',
+      ['left', 'right'],
+    ],
+    [
+      'keeps a local apart from an outer variable with the same number',
+      'fun a() { var p = "p"; var x = "x"; fun b() { var y = "y"; fun c() { return p + x + y; } return c(); } return b(); } print a();',
+      ['pxy'],
+    ],
   ])('%s', (_, source, output) => {
     expectOutput(backend, source, output);
   });
