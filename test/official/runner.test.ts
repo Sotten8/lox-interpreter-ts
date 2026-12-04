@@ -61,6 +61,14 @@ describe('runSuiteFile', () => {
     });
   });
 
+  it('runs a file on the backend it is given', () => {
+    const source = `${'1;'.repeat(300)}\nprint "done"; // expect: done\n`;
+    const root = makeSuite({ 'big.lox': source });
+
+    expect(runSuiteFile('big.lox', root, 'tree').verdict).toBe('passed');
+    expect(runSuiteFile('big.lox', root, 'vm').verdict).toBe('failed');
+  });
+
   it('does not run a file marked nontest', () => {
     const root = makeSuite({ 'skip.lox': '// nontest\nprint ;\n' });
 
