@@ -7,6 +7,7 @@ import {
 } from '../../../src/bytecode/chunk';
 import type { RuntimeError } from '../../../src/common/errors';
 import type { LoxValue } from '../../../src/runtime/values';
+import { Closure } from '../../../src/vm/closure';
 import { VM } from '../../../src/vm/vm';
 import { VmClass, VmInstance } from '../../../src/vm/vm-class';
 
@@ -1324,6 +1325,113 @@ describe('vm: methods', () => {
 
     expect(() => execute(chunk)).toThrow(
       new Error("VM bug: no class and method for 'glow'."),
+    );
+  });
+});
+
+describe('vm: inheritance', () => {
+  const glow = new CompiledFunction(
+    'glow',
+    0,
+    chunkOf([OpCode.GetLocal, 0, OpCode.Return]),
+  );
+  const parentClass = (): VmClass => {
+    const lantern = new VmClass('Lantern');
+    lantern.methods.set('glow', new Closure(glow, []));
+    return lantern;
+  };
+
+  it('leaves the superclass and drops the class after Inherit', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Inherit, OpCode.Print, OpCode.Return],
+      ],
+      [parentClass(), new VmClass('Torch')],
+    );
+
+    expect(execute(chunk)).toEqual({ lines: ['Lantern'], error: null });
+  });
+
+  it('gives the class the methods of the superclass', () => {
+    const torch = new VmClass('Torch');
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Inherit, OpCode.Return],
+      ],
+      [parentClass(), torch],
+    );
+
+    execute(chunk);
+
+    expect(torch.methods.has('glow')).toBe(true);
+  });
+
+  it('reports a superclass that is not a class', () => {
+    const chunk = chunkOf(
+      [OpCode.Nil, OpCode.Constant, 0, OpCode.Inherit, OpCode.Return],
+      [new VmClass('Torch')],
+    );
+
+    expect(execute(chunk).error?.message).toBe('Superclass must be a class.');
+  });
+
+  it('treats Inherit without a class as its own bug', () => {
+    const chunk = chunkOf(
+      [OpCode.Constant, 0, OpCode.Nil, OpCode.Inherit, OpCode.Return],
+      [parentClass()],
+    );
+
+    expect(() => execute(chunk)).toThrow(
+      new Error('VM bug: no class to inherit into.'),
+    );
+  });
+
+  const lookup = (bytes: number[], name = 'glow'): Chunk => {
+    const torch = new VmInstance(new VmClass('Torch'));
+    torch.fields.set('wick', 'cotton');
+    return chunkOf(
+      [
+        ...[OpCode.True, OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.GetSuper, 2],
+        ...bytes,
+        OpCode.Return,
+      ],
+      [torch, parentClass(), name],
+    );
+  };
+
+  it('binds a method of the superclass to the instance', () => {
+    expect(execute(lookup([OpCode.Call, 0, OpCode.Print])).lines).toEqual([
+      'Torch instance',
+    ]);
+  });
+
+  it('replaces the instance and the superclass with the method', () => {
+    expect(execute(lookup([OpCode.Print, OpCode.Print])).lines).toEqual([
+      '<fn glow>',
+      'true',
+    ]);
+  });
+
+  it.each(['smoke', 'wick'])('finds no superclass method named %s', (name) => {
+    expect(execute(lookup([], name)).error?.message).toBe(
+      `Undefined property '${name}'.`,
+    );
+  });
+
+  it.each([
+    ['a value that is not a class', [OpCode.Constant, 0, OpCode.Nil]],
+    ['a value that is not an instance', [OpCode.Nil, OpCode.Constant, 1]],
+  ])('treats GetSuper with %s as its own bug', (_, bytes) => {
+    const chunk = chunkOf(
+      [...bytes, OpCode.GetSuper, 2, OpCode.Return],
+      [new VmInstance(new VmClass('Torch')), parentClass(), 'glow'],
+    );
+
+    expect(() => execute(chunk)).toThrow(
+      new Error("VM bug: no superclass and instance for 'glow'."),
     );
   });
 });
