@@ -16,11 +16,13 @@ import type {
   LogicalOperator,
   SetExpr,
   Stmt,
+  SuperExpr,
   UnaryOperator,
+  VariableExpr,
   VarStmt,
   WhileStmt,
 } from '../syntax/ast';
-import { INIT_NAME, THIS_NAME } from '../syntax/reserved-names';
+import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import type { Token } from '../syntax/token';
 
 const UNARY_CODE: Readonly<Record<UnaryOperator['type'], OpCode>> = {
@@ -85,10 +87,6 @@ interface FunctionState {
   readonly locals: Local[];
   readonly upvalues: UpvalueDescriptor[];
   scopeDepth: number;
-}
-
-function unsupported(kind: string): Error {
-  return new Error(`The VM does not support '${kind}' yet.`);
 }
 
 function newFunctionState(
@@ -165,12 +163,29 @@ class Compiler {
   }
 
   private classDeclaration(stmt: ClassStmt): void {
-    if (stmt.superclass !== null) {
-      throw unsupported('superclass');
-    }
     this.declareLocal(stmt.name);
     this.emit(OpCode.Class, this.fn.chunk.addConstant(stmt.name.lexeme));
     this.defineGlobal(stmt.name);
+    const superclass = stmt.superclass;
+    if (superclass === null) {
+      this.methods(stmt);
+      return;
+    }
+    this.scoped(() => {
+      this.inherit(stmt.name, superclass);
+      this.methods(stmt);
+    });
+  }
+
+  private inherit(name: Token, superclass: VariableExpr): void {
+    this.expression(superclass);
+    this.addLocal(SUPER_NAME);
+    this.namedVariable(name, GET_CODES);
+    this.line = superclass.name.line;
+    this.emit(OpCode.Inherit);
+  }
+
+  private methods(stmt: ClassStmt): void {
     this.namedVariable(stmt.name, GET_CODES);
     for (const method of stmt.methods) {
       this.method(method);
@@ -188,8 +203,12 @@ class Compiler {
 
   private declareLocal(name: Token): void {
     if (this.fn.scopeDepth > 0) {
-      this.fn.locals.push({ name: name.lexeme, isCaptured: false });
+      this.addLocal(name.lexeme);
     }
+  }
+
+  private addLocal(name: string): void {
+    this.fn.locals.push({ name, isCaptured: false });
   }
 
   private defineGlobal(name: Token): void {
@@ -276,11 +295,17 @@ class Compiler {
   }
 
   private block(statements: readonly Stmt[]): void {
+    this.scoped(() => {
+      for (const statement of statements) {
+        this.statement(statement);
+      }
+    });
+  }
+
+  private scoped(body: () => void): void {
     const outerLocals = this.fn.locals.length;
     this.fn.scopeDepth++;
-    for (const statement of statements) {
-      this.statement(statement);
-    }
+    body();
     this.fn.scopeDepth--;
     while (this.fn.locals.length > outerLocals) {
       const local = this.fn.locals.pop();
@@ -339,9 +364,19 @@ class Compiler {
       case 'this':
         this.namedVariable(expr.keyword, GET_CODES);
         return;
+      case 'super':
+        this.superMethod(expr);
+        return;
       default:
-        throw unsupported(expr.kind);
+        return assertNever(expr);
     }
+  }
+
+  private superMethod(expr: SuperExpr): void {
+    this.namedVariable({ ...expr.keyword, lexeme: THIS_NAME }, GET_CODES);
+    this.namedVariable(expr.keyword, GET_CODES);
+    this.line = expr.method.line;
+    this.emit(OpCode.GetSuper, this.fn.chunk.addConstant(expr.method.lexeme));
   }
 
   private setProperty(expr: SetExpr): void {

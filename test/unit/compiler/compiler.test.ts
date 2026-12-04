@@ -617,17 +617,6 @@ describe('compiler: closing upvalues', () => {
   });
 });
 
-describe('compiler: not supported yet', () => {
-  it.each([
-    ['class B {} class A < B {}', 'superclass'],
-    ['print super.x;', 'super'],
-  ])('rejects %s', (source, kind) => {
-    expect(() => compileSource(source)).toThrow(
-      new Error(`The VM does not support '${kind}' yet.`),
-    );
-  });
-});
-
 describe('compiler: classes', () => {
   it('defines a global class by its name', () => {
     expect(codeOf('class Kettle {}')).toEqual([
@@ -843,5 +832,114 @@ describe('compiler: initializers', () => {
       OpCode.Nil,
       OpCode.Return,
     ]);
+  });
+});
+
+describe('compiler: inheritance', () => {
+  it('copies the superclass into the class before it adds methods', () => {
+    expect(codeOf('class Kettle < Pot {}')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2, OpCode.GetGlobal, 3, OpCode.Inherit],
+      ...[OpCode.GetGlobal, 4, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('reads the superclass before the class', () => {
+    expect(compileSource('class Kettle < Pot {}').constants).toEqual([
+      'Kettle',
+      'Kettle',
+      'Pot',
+      'Kettle',
+      'Kettle',
+    ]);
+  });
+
+  it('numbers the local slots of a class and its superclass', () => {
+    expect(codeOf('{ var Pot; class Kettle < Pot {} }')).toEqual([
+      ...[OpCode.Nil, OpCode.Class, 0],
+      ...[OpCode.GetLocal, 0, OpCode.GetLocal, 1, OpCode.Inherit],
+      ...[OpCode.GetLocal, 1, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('closes super when a method captures it', () => {
+    expect(codeOf('class Kettle < Pot { boil() { super.boil; } }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2, OpCode.GetGlobal, 3, OpCode.Inherit],
+      ...[OpCode.GetGlobal, 4, OpCode.Closure, 5, OpCode.Method, 6],
+      ...[OpCode.Pop, OpCode.CloseUpvalue, OpCode.Return],
+    ]);
+  });
+
+  it('declares the next variable as global again', () => {
+    expect(codeOf('class Kettle < Pot {} var lid;').slice(-5)).toEqual([
+      ...[OpCode.Pop, OpCode.Nil],
+      ...[OpCode.DefineGlobal, 5, OpCode.Return],
+    ]);
+  });
+
+  it('gives the superclass read the line of the superclass name', () => {
+    expect(compileSource('class Kettle\n<\nPot {}').lineAt(4)).toBe(3);
+  });
+
+  it('gives Inherit the line of the superclass name', () => {
+    expect(compileSource('class Kettle\n<\nPot {}').lineAt(8)).toBe(3);
+  });
+});
+
+describe('compiler: super', () => {
+  const source = 'class Kettle < Pot { boil() { super.fill; } }';
+
+  it('loads this, then the superclass, then looks the method up', () => {
+    expect(methodIn(source, 'boil').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 0, OpCode.GetUpvalue, 0],
+      ...[OpCode.GetSuper, 0, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('keeps the method name as a constant', () => {
+    expect(methodIn(source, 'boil').chunk.constants).toEqual(['fill']);
+  });
+
+  it('takes super from the scope around the method', () => {
+    expect(methodIn(source, 'boil').upvalues).toEqual([
+      { index: 0, isLocal: true },
+    ]);
+  });
+
+  it('passes this and super down to a function inside a method', () => {
+    const method = methodIn(
+      'class Kettle < Pot { boil() { fun inner() { super.fill; } } }',
+      'boil',
+    );
+
+    expect(firstFunctionIn(method).upvalues).toEqual([
+      { index: 0, isLocal: true },
+      { index: 0, isLocal: false },
+    ]);
+  });
+
+  it('reads the arguments of a super call after the method', () => {
+    const method = methodIn(
+      'class Kettle < Pot { boil() { super.fill(true); } }',
+      'boil',
+    );
+
+    expect(method.chunk.code.slice(4, 9)).toEqual([
+      ...[OpCode.GetSuper, 0, OpCode.True],
+      ...[OpCode.Call, 1],
+    ]);
+  });
+
+  it('gives the lookup the line of the method name', () => {
+    const method = methodIn(
+      'class Kettle < Pot { boil() { super\n.\nfill; } }',
+      'boil',
+    );
+
+    expect(method.chunk.lineAt(4)).toBe(3);
   });
 });
