@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { listSuiteFiles, runSuiteFile } from './runner';
+import { BACKENDS } from '../../src/run';
+import { listSuiteFiles, runSuiteFile, SUITE_DIRECTORY } from './runner';
 import { matchesEntry, SKIPPED, skipReason } from './skip';
 
 const files = listSuiteFiles();
 
-describe('official suite', () => {
+describe.each(BACKENDS)('official suite on %s', (backend) => {
   for (const path of files) {
-    const reason = skipReason(path);
+    const reason = skipReason(path, SKIPPED[backend]);
     if (reason === undefined) {
       it(path, () => {
-        expect(runSuiteFile(path).mismatches).toEqual([]);
+        expect(runSuiteFile(path, SUITE_DIRECTORY, backend).mismatches).toEqual(
+          [],
+        );
       });
     } else {
       it.skip(`${path} (${reason})`, () => {});
@@ -17,9 +20,11 @@ describe('official suite', () => {
   }
 });
 
-describe('official suite: skip list', () => {
+describe.each(BACKENDS)('official suite: skip list of %s', (backend) => {
+  const entries = SKIPPED[backend];
+
   it('has only entries that match a file', () => {
-    const unused = [...SKIPPED.keys()].filter(
+    const unused = [...entries.keys()].filter(
       (entry) => !files.some((path) => matchesEntry(path, entry)),
     );
 
@@ -29,9 +34,9 @@ describe('official suite: skip list', () => {
   it('has only files that still fail', () => {
     const passing = files.filter(
       (path) =>
-        skipReason(path) !== undefined &&
+        skipReason(path, entries) !== undefined &&
         !path.startsWith('benchmark/') &&
-        runSuiteFile(path).verdict !== 'failed',
+        runSuiteFile(path, SUITE_DIRECTORY, backend).verdict !== 'failed',
     );
 
     expect(passing).toEqual([]);
