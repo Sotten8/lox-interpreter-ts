@@ -24,6 +24,7 @@ export type LogicalOperator = Operator<'AND' | 'OR'>;
 export interface LiteralExpr {
   readonly kind: 'literal';
   readonly value: LiteralValue;
+  readonly token: Token;
 }
 
 export interface GroupingExpr {
@@ -132,6 +133,7 @@ export interface IfStmt {
   readonly kind: 'if';
   readonly condition: Expr;
   readonly thenBranch: Stmt;
+  readonly thenEnd: Token;
   readonly elseBranch: Stmt | null;
 }
 
@@ -139,6 +141,7 @@ export interface WhileStmt {
   readonly kind: 'while';
   readonly condition: Expr;
   readonly body: Stmt;
+  readonly bodyEnd: Token;
 }
 
 export interface FunctionStmt {

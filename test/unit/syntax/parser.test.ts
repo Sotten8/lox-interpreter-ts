@@ -232,6 +232,36 @@ describe('parse: node kinds', () => {
   });
 });
 
+describe('parse: tokens kept in nodes', () => {
+  it.each(['7.25', '"seven"', 'true', 'false', 'nil'])(
+    'keeps the token of the literal %s',
+    (lexeme) => {
+      expect(parseSource(`print ${lexeme};`).statements).toMatchObject([
+        { expression: { token: { lexeme } } },
+      ]);
+    },
+  );
+
+  it('keeps the last token of a then branch', () => {
+    expect(parseSource('if (a) {\n  b;\n}\nelse c;').statements).toMatchObject([
+      { thenEnd: { lexeme: '}', line: 3 } },
+    ]);
+  });
+
+  it('keeps the last token of a loop body', () => {
+    expect(parseSource('while (a)\n  b\n;\nc;').statements).toMatchObject([
+      { bodyEnd: { lexeme: ';', line: 3 } },
+      { kind: 'expression' },
+    ]);
+  });
+
+  it('ends a for loop where its body ends', () => {
+    expect(parseSource('for (; a; i = i + 1) {\n}').statements).toMatchObject([
+      { bodyEnd: { lexeme: '}', line: 2 } },
+    ]);
+  });
+});
+
 describe('parse: if', () => {
   it('parses if and else', () => {
     expect(trees('if (a) 1;')).toEqual(['(if a (expr 1))']);
