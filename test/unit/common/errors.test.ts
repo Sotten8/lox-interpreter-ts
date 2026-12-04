@@ -5,7 +5,11 @@ import {
   formatCompileError,
   formatRuntimeError,
   notCallable,
+  onlyInstancesHaveFields,
+  onlyInstancesHaveProperties,
   stackOverflow,
+  superclassMustBeClass,
+  undefinedProperty,
   undefinedVariable,
   wrongArity,
 } from '../../../src/common/errors';
@@ -110,6 +114,42 @@ describe('stackOverflow', () => {
   });
 });
 
+describe('onlyInstancesHaveProperties', () => {
+  it('names properties and keeps the line', () => {
+    expect(formatRuntimeError(onlyInstancesHaveProperties(3))).toBe(
+      'Only instances have properties.\n[line 3]',
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(onlyInstancesHaveProperties(1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('onlyInstancesHaveFields', () => {
+  it('names fields and keeps the line', () => {
+    expect(formatRuntimeError(onlyInstancesHaveFields(8))).toBe(
+      'Only instances have fields.\n[line 8]',
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(onlyInstancesHaveFields(1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('undefinedProperty', () => {
+  it('names the property and keeps the line', () => {
+    expect(formatRuntimeError(undefinedProperty(12, 'weight'))).toBe(
+      "Undefined property 'weight'.\n[line 12]",
+    );
+  });
+
+  it('is a runtime error', () => {
+    expect(undefinedProperty(1, 'weight')).toBeInstanceOf(RuntimeError);
+  });
+});
+
 describe('formatRuntimeError', () => {
   it('puts the line after the message', () => {
     const error = new RuntimeError(4, 'Operand must be a number.');
@@ -125,5 +165,17 @@ describe('formatRuntimeError', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error.line).toBe(9);
     expect(error.message).toBe('Bad.');
+  });
+});
+
+describe('superclassMustBeClass', () => {
+  it('names the superclass and keeps the line', () => {
+    expect(formatRuntimeError(superclassMustBeClass(6))).toBe(
+      'Superclass must be a class.\n[line 6]',
+    );
+  });
+
+  it('is a Lox runtime error', () => {
+    expect(superclassMustBeClass(1)).toBeInstanceOf(RuntimeError);
   });
 });

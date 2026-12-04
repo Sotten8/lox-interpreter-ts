@@ -7,7 +7,9 @@ import {
 } from '../../../src/bytecode/chunk';
 import type { RuntimeError } from '../../../src/common/errors';
 import type { LoxValue } from '../../../src/runtime/values';
+import { Closure } from '../../../src/vm/closure';
 import { VM } from '../../../src/vm/vm';
+import { VmClass, VmInstance } from '../../../src/vm/vm-class';
 
 interface Execution {
   readonly lines: string[];
@@ -1138,5 +1140,298 @@ describe('vm: broken bytecode', () => {
     );
 
     expect(() => execute(chunk)).toThrow('VM bug: no local at offset 1.');
+  });
+});
+
+describe('vm: classes', () => {
+  it('pushes a class with the name from the constants', () => {
+    const chunk = chunkOf(
+      [OpCode.Class, 0, OpCode.Print, OpCode.Return],
+      ['Lantern'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['Lantern']);
+  });
+
+  it('replaces a called class with its instance', () => {
+    const chunk = chunkOf(
+      [...[OpCode.Class, 0, OpCode.Call, 0], ...[OpCode.Print, OpCode.Return]],
+      ['Lantern'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['Lantern instance']);
+  });
+
+  it('keeps the values under a called class', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.True, OpCode.Class, 0, OpCode.Call, 0],
+        ...[OpCode.Pop, OpCode.Print, OpCode.Return],
+      ],
+      ['Lantern'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['true']);
+  });
+});
+
+describe('vm: properties', () => {
+  const instanceChunk = (bytes: number[], constants: LoxValue[]): Chunk =>
+    chunkOf(bytes, [new VmInstance(new VmClass('Lantern')), ...constants]);
+
+  it('reads a field of an instance', () => {
+    const chunk = instanceChunk(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 2, OpCode.SetProperty, 1],
+        ...[OpCode.Pop, OpCode.Constant, 0, OpCode.GetProperty, 1],
+        ...[OpCode.Print, OpCode.Return],
+      ],
+      ['wick', 'cotton'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['cotton']);
+  });
+
+  it('leaves only the value after SetProperty', () => {
+    const chunk = instanceChunk(
+      [
+        ...[OpCode.True, OpCode.Constant, 0, OpCode.Constant, 2],
+        ...[OpCode.SetProperty, 1, OpCode.Print, OpCode.Print, OpCode.Return],
+      ],
+      ['wick', 'cotton'],
+    );
+
+    expect(execute(chunk).lines).toEqual(['cotton', 'true']);
+  });
+
+  it('keeps the instance on the stack after CheckInstance', () => {
+    const chunk = instanceChunk(
+      [OpCode.Constant, 0, OpCode.CheckInstance, OpCode.Print, OpCode.Return],
+      [],
+    );
+
+    expect(execute(chunk)).toEqual({
+      lines: ['Lantern instance'],
+      error: null,
+    });
+  });
+
+  it.each([
+    [
+      'GetProperty on a value that is not an instance',
+      [OpCode.Nil, OpCode.GetProperty, 0],
+      'Only instances have properties.',
+    ],
+    [
+      'CheckInstance on a value that is not an instance',
+      [OpCode.Nil, OpCode.CheckInstance],
+      'Only instances have fields.',
+    ],
+  ])('reports %s', (_, bytes, message) => {
+    const { error } = execute(chunkOf([...bytes, OpCode.Return], ['wick']));
+
+    expect(error?.message).toBe(message);
+  });
+
+  it('reports a missing field', () => {
+    const chunk = instanceChunk(
+      [OpCode.Constant, 0, OpCode.GetProperty, 1, OpCode.Return],
+      ['wick'],
+    );
+
+    expect(execute(chunk).error?.message).toBe("Undefined property 'wick'.");
+  });
+
+  it('treats SetProperty without an instance as its own bug', () => {
+    const chunk = chunkOf(
+      [OpCode.Nil, OpCode.True, OpCode.SetProperty, 0, OpCode.Return],
+      ['wick'],
+    );
+
+    expect(() => execute(chunk)).toThrow(
+      new Error('VM bug: no instance to set a field on.'),
+    );
+  });
+});
+
+describe('vm: methods', () => {
+  const returning = (bytes: number[], constants: LoxValue[] = []) =>
+    new CompiledFunction('glow', 0, chunkOf(bytes, constants));
+  const self = returning([OpCode.GetLocal, 0, OpCode.Return]);
+  const lit = returning([OpCode.Constant, 0, OpCode.Return], ['lit']);
+  const withMethod = (
+    bytes: number[],
+    method: CompiledFunction,
+    name = 'glow',
+  ): Chunk =>
+    chunkOf(
+      [
+        ...[OpCode.Class, 0, OpCode.Closure, 1, OpCode.Method, 2],
+        ...bytes,
+        OpCode.Return,
+      ],
+      ['Lantern', method, name],
+    );
+
+  it('leaves the class on the stack after Method', () => {
+    expect(execute(withMethod([OpCode.Print], lit))).toEqual({
+      lines: ['Lantern'],
+      error: null,
+    });
+  });
+
+  it('calls a method read from an instance', () => {
+    const bytes = [
+      ...[OpCode.Call, 0, OpCode.GetProperty, 2],
+      ...[OpCode.Call, 0, OpCode.Print],
+    ];
+
+    expect(execute(withMethod(bytes, lit)).lines).toEqual(['lit']);
+  });
+
+  it('puts the instance into the first slot of a method', () => {
+    const bytes = [
+      ...[OpCode.Call, 0, OpCode.GetProperty, 2],
+      ...[OpCode.Call, 0, OpCode.Print],
+    ];
+
+    expect(execute(withMethod(bytes, self)).lines).toEqual([
+      'Lantern instance',
+    ]);
+  });
+
+  it('runs init when the class is called', () => {
+    const init = returning(
+      [OpCode.Constant, 0, OpCode.Print, OpCode.GetLocal, 0, OpCode.Return],
+      ['started'],
+    );
+
+    expect(
+      execute(withMethod([OpCode.Call, 0, OpCode.Print], init, 'init')).lines,
+    ).toEqual(['started', 'Lantern instance']);
+  });
+
+  it.each([
+    [
+      'a value that is not a closure',
+      [OpCode.Class, 0, OpCode.Nil, OpCode.Method, 1],
+    ],
+    [
+      'a target that is not a class',
+      [OpCode.Nil, OpCode.Closure, 2, OpCode.Method, 1],
+    ],
+  ])('treats Method with %s as its own bug', (_, bytes) => {
+    const chunk = chunkOf([...bytes, OpCode.Return], ['Lantern', 'glow', lit]);
+
+    expect(() => execute(chunk)).toThrow(
+      new Error("VM bug: no class and method for 'glow'."),
+    );
+  });
+});
+
+describe('vm: inheritance', () => {
+  const glow = new CompiledFunction(
+    'glow',
+    0,
+    chunkOf([OpCode.GetLocal, 0, OpCode.Return]),
+  );
+  const parentClass = (): VmClass => {
+    const lantern = new VmClass('Lantern');
+    lantern.methods.set('glow', new Closure(glow, []));
+    return lantern;
+  };
+
+  it('leaves the superclass and drops the class after Inherit', () => {
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Inherit, OpCode.Print, OpCode.Return],
+      ],
+      [parentClass(), new VmClass('Torch')],
+    );
+
+    expect(execute(chunk)).toEqual({ lines: ['Lantern'], error: null });
+  });
+
+  it('gives the class the methods of the superclass', () => {
+    const torch = new VmClass('Torch');
+    const chunk = chunkOf(
+      [
+        ...[OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.Inherit, OpCode.Return],
+      ],
+      [parentClass(), torch],
+    );
+
+    execute(chunk);
+
+    expect(torch.methods.has('glow')).toBe(true);
+  });
+
+  it('reports a superclass that is not a class', () => {
+    const chunk = chunkOf(
+      [OpCode.Nil, OpCode.Constant, 0, OpCode.Inherit, OpCode.Return],
+      [new VmClass('Torch')],
+    );
+
+    expect(execute(chunk).error?.message).toBe('Superclass must be a class.');
+  });
+
+  it('treats Inherit without a class as its own bug', () => {
+    const chunk = chunkOf(
+      [OpCode.Constant, 0, OpCode.Nil, OpCode.Inherit, OpCode.Return],
+      [parentClass()],
+    );
+
+    expect(() => execute(chunk)).toThrow(
+      new Error('VM bug: no class to inherit into.'),
+    );
+  });
+
+  const lookup = (bytes: number[], name = 'glow'): Chunk => {
+    const torch = new VmInstance(new VmClass('Torch'));
+    torch.fields.set('wick', 'cotton');
+    return chunkOf(
+      [
+        ...[OpCode.True, OpCode.Constant, 0, OpCode.Constant, 1],
+        ...[OpCode.GetSuper, 2],
+        ...bytes,
+        OpCode.Return,
+      ],
+      [torch, parentClass(), name],
+    );
+  };
+
+  it('binds a method of the superclass to the instance', () => {
+    expect(execute(lookup([OpCode.Call, 0, OpCode.Print])).lines).toEqual([
+      'Torch instance',
+    ]);
+  });
+
+  it('replaces the instance and the superclass with the method', () => {
+    expect(execute(lookup([OpCode.Print, OpCode.Print])).lines).toEqual([
+      '<fn glow>',
+      'true',
+    ]);
+  });
+
+  it.each(['smoke', 'wick'])('finds no superclass method named %s', (name) => {
+    expect(execute(lookup([], name)).error?.message).toBe(
+      `Undefined property '${name}'.`,
+    );
+  });
+
+  it.each([
+    ['a value that is not a class', [OpCode.Constant, 0, OpCode.Nil]],
+    ['a value that is not an instance', [OpCode.Nil, OpCode.Constant, 1]],
+  ])('treats GetSuper with %s as its own bug', (_, bytes) => {
+    const chunk = chunkOf(
+      [...bytes, OpCode.GetSuper, 2, OpCode.Return],
+      [new VmInstance(new VmClass('Torch')), parentClass(), 'glow'],
+    );
+
+    expect(() => execute(chunk)).toThrow(
+      new Error("VM bug: no superclass and instance for 'glow'."),
+    );
   });
 });

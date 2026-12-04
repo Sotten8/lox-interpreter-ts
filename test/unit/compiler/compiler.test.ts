@@ -617,16 +617,329 @@ describe('compiler: closing upvalues', () => {
   });
 });
 
-describe('compiler: not supported yet', () => {
-  it.each([
-    ['class A {}', 'class'],
-    ['print nil.x;', 'get'],
-    ['nil.x = 1;', 'set'],
-    ['print this;', 'this'],
-    ['print super.x;', 'super'],
-  ])('rejects %s', (source, kind) => {
-    expect(() => compileSource(source)).toThrow(
-      new Error(`The VM does not support '${kind}' yet.`),
+describe('compiler: classes', () => {
+  it('defines a global class by its name', () => {
+    expect(codeOf('class Kettle {}')).toEqual([
+      ...[OpCode.Class, 0],
+      ...[OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2, OpCode.Pop],
+      OpCode.Return,
+    ]);
+  });
+
+  it('keeps the class name for each of its global instructions', () => {
+    expect(compileSource('class Kettle {}').constants).toEqual([
+      'Kettle',
+      'Kettle',
+      'Kettle',
+    ]);
+  });
+
+  it('keeps a class in a block as a local', () => {
+    expect(codeOf('{ class Kettle {} Kettle; }')).toEqual([
+      ...[OpCode.Class, 0],
+      ...[OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.GetLocal, 0],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('closes a captured local class', () => {
+    expect(codeOf('{ class Kettle {} fun f() { Kettle; } }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.Closure, 1],
+      ...[OpCode.Pop, OpCode.CloseUpvalue, OpCode.Return],
+    ]);
+  });
+});
+
+describe('compiler: properties', () => {
+  it('reads a property after its object', () => {
+    expect(codeOf('nil.size;')).toEqual([
+      ...[OpCode.Nil, OpCode.GetProperty, 0],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('checks the object before it computes the value', () => {
+    expect(codeOf('nil.size = true;')).toEqual([
+      ...[OpCode.Nil, OpCode.CheckInstance, OpCode.True],
+      ...[OpCode.SetProperty, 0],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it.each(['nil.size;', 'nil.size = 1;'])(
+    'keeps the property name as a constant in %s',
+    (source) => {
+      expect(compileSource(source).constants).toContain('size');
+    },
+  );
+
+  it('reads a chain of properties from the left', () => {
+    expect(compileSource('nil.lid.knob;').constants).toEqual(['lid', 'knob']);
+  });
+
+  it('gives a property read the line of the property name', () => {
+    expect(compileSource('nil\n.\nsize;').lineAt(1)).toBe(3);
+  });
+
+  it('gives the instance check the line of the property name', () => {
+    expect(compileSource('nil\n.size\n= 1;').lineAt(1)).toBe(2);
+  });
+});
+
+function methodIn(source: string, name: string): CompiledFunction {
+  const found = compileSource(source).constants.find(
+    (value) => value instanceof CompiledFunction && value.name === name,
+  );
+  if (!(found instanceof CompiledFunction)) {
+    throw new Error(`No method ${name}.`);
+  }
+  return found;
+}
+
+describe('compiler: methods', () => {
+  it('adds a method to the class on top of the stack', () => {
+    expect(codeOf('class Kettle { boil() {} }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2],
+      ...[OpCode.Closure, 3, OpCode.Method, 4],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('keeps the method name as a constant', () => {
+    expect(compileSource('class Kettle { boil() {} }').constants[4]).toBe(
+      'boil',
     );
+  });
+
+  it('adds methods in their order', () => {
+    expect(codeOf('class Kettle { boil() {} pour() {} }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2],
+      ...[OpCode.Closure, 3, OpCode.Method, 4],
+      ...[OpCode.Closure, 5, OpCode.Method, 6],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('adds a method to a local class', () => {
+    expect(codeOf('{ class Kettle { boil() {} } }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.GetLocal, 0],
+      ...[OpCode.Closure, 1, OpCode.Method, 2],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('captures the local class that a method names', () => {
+    const source = '{ class Kettle { copy() { Kettle; } } }';
+
+    expect(methodIn(source, 'copy').upvalues).toEqual([
+      { index: 0, isLocal: true },
+    ]);
+  });
+
+  it('keeps the number of parameters of a method', () => {
+    expect(methodIn('class K { fill(a, b) {} }', 'fill').arity).toBe(2);
+  });
+
+  it('returns nil at the end of a method', () => {
+    expect(methodIn('class K { boil() {} }', 'boil').chunk.code).toEqual([
+      OpCode.Nil,
+      OpCode.Return,
+    ]);
+  });
+
+  it('returns nil on a bare return in a method', () => {
+    expect(
+      methodIn('class K { boil() { return; } }', 'boil').chunk.code,
+    ).toEqual([OpCode.Nil, OpCode.Return, OpCode.Nil, OpCode.Return]);
+  });
+});
+
+describe('compiler: this', () => {
+  it('reads this from the first slot of a method', () => {
+    expect(methodIn('class K { me() { this; } }', 'me').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('numbers the parameters of a method after this', () => {
+    expect(methodIn('class K { give(a) { a; } }', 'give').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 1, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('captures this in a function inside a method', () => {
+    const method = methodIn(
+      'class K { make() { fun inner() { this; } } }',
+      'make',
+    );
+
+    expect(firstFunctionIn(method).upvalues).toEqual([
+      { index: 0, isLocal: true },
+    ]);
+  });
+
+  it('gives this the line of the keyword', () => {
+    const method = methodIn('class K { me() {\n\nthis; } }', 'me');
+
+    expect(method.chunk.lineAt(0)).toBe(3);
+  });
+});
+
+describe('compiler: initializers', () => {
+  it('returns this at the end of init', () => {
+    expect(methodIn('class K { init() {} }', 'init').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 0],
+      OpCode.Return,
+    ]);
+  });
+
+  it('returns this on a bare return in init', () => {
+    expect(
+      methodIn('class K { init() { return; } }', 'init').chunk.code,
+    ).toEqual([
+      ...[OpCode.GetLocal, 0, OpCode.Return],
+      ...[OpCode.GetLocal, 0, OpCode.Return],
+    ]);
+  });
+
+  it('returns nil from a function inside init', () => {
+    const init = methodIn('class K { init() { fun helper() {} } }', 'init');
+
+    expect(firstFunctionIn(init).chunk.code).toEqual([
+      OpCode.Nil,
+      OpCode.Return,
+    ]);
+  });
+
+  it('returns this from init again after a function inside it', () => {
+    const init = methodIn('class K { init() { fun helper() {} } }', 'init');
+
+    expect(init.chunk.code.slice(-3)).toEqual([
+      ...[OpCode.GetLocal, 0],
+      OpCode.Return,
+    ]);
+  });
+
+  it('compiles a function named init outside a class as a function', () => {
+    expect(functionIn('fun init() {}').chunk.code).toEqual([
+      OpCode.Nil,
+      OpCode.Return,
+    ]);
+  });
+});
+
+describe('compiler: inheritance', () => {
+  it('copies the superclass into the class before it adds methods', () => {
+    expect(codeOf('class Kettle < Pot {}')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2, OpCode.GetGlobal, 3, OpCode.Inherit],
+      ...[OpCode.GetGlobal, 4, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('reads the superclass before the class', () => {
+    expect(compileSource('class Kettle < Pot {}').constants).toEqual([
+      'Kettle',
+      'Kettle',
+      'Pot',
+      'Kettle',
+      'Kettle',
+    ]);
+  });
+
+  it('numbers the local slots of a class and its superclass', () => {
+    expect(codeOf('{ var Pot; class Kettle < Pot {} }')).toEqual([
+      ...[OpCode.Nil, OpCode.Class, 0],
+      ...[OpCode.GetLocal, 0, OpCode.GetLocal, 1, OpCode.Inherit],
+      ...[OpCode.GetLocal, 1, OpCode.Pop],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('closes super when a method captures it', () => {
+    expect(codeOf('class Kettle < Pot { boil() { super.boil; } }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2, OpCode.GetGlobal, 3, OpCode.Inherit],
+      ...[OpCode.GetGlobal, 4, OpCode.Closure, 5, OpCode.Method, 6],
+      ...[OpCode.Pop, OpCode.CloseUpvalue, OpCode.Return],
+    ]);
+  });
+
+  it('declares the next variable as global again', () => {
+    expect(codeOf('class Kettle < Pot {} var lid;').slice(-5)).toEqual([
+      ...[OpCode.Pop, OpCode.Nil],
+      ...[OpCode.DefineGlobal, 5, OpCode.Return],
+    ]);
+  });
+
+  it('gives the superclass read the line of the superclass name', () => {
+    expect(compileSource('class Kettle\n<\nPot {}').lineAt(4)).toBe(3);
+  });
+
+  it('gives Inherit the line of the superclass name', () => {
+    expect(compileSource('class Kettle\n<\nPot {}').lineAt(8)).toBe(3);
+  });
+});
+
+describe('compiler: super', () => {
+  const source = 'class Kettle < Pot { boil() { super.fill; } }';
+
+  it('loads this, then the superclass, then looks the method up', () => {
+    expect(methodIn(source, 'boil').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 0, OpCode.GetUpvalue, 0],
+      ...[OpCode.GetSuper, 0, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('keeps the method name as a constant', () => {
+    expect(methodIn(source, 'boil').chunk.constants).toEqual(['fill']);
+  });
+
+  it('takes super from the scope around the method', () => {
+    expect(methodIn(source, 'boil').upvalues).toEqual([
+      { index: 0, isLocal: true },
+    ]);
+  });
+
+  it('passes this and super down to a function inside a method', () => {
+    const method = methodIn(
+      'class Kettle < Pot { boil() { fun inner() { super.fill; } } }',
+      'boil',
+    );
+
+    expect(firstFunctionIn(method).upvalues).toEqual([
+      { index: 0, isLocal: true },
+      { index: 0, isLocal: false },
+    ]);
+  });
+
+  it('reads the arguments of a super call after the method', () => {
+    const method = methodIn(
+      'class Kettle < Pot { boil() { super.fill(true); } }',
+      'boil',
+    );
+
+    expect(method.chunk.code.slice(4, 9)).toEqual([
+      ...[OpCode.GetSuper, 0, OpCode.True],
+      ...[OpCode.Call, 1],
+    ]);
+  });
+
+  it('gives the lookup the line of the method name', () => {
+    const method = methodIn(
+      'class Kettle < Pot { boil() { super\n.\nfill; } }',
+      'boil',
+    );
+
+    expect(method.chunk.lineAt(4)).toBe(3);
   });
 });

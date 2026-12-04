@@ -1,9 +1,14 @@
 import { CompiledFunction, OpCode, type Chunk } from '../bytecode/chunk';
 import { Closure, Upvalue } from './closure';
+import { BoundMethod, VmClass, VmInstance } from './vm-class';
 import {
   RuntimeError,
   notCallable,
+  onlyInstancesHaveFields,
+  onlyInstancesHaveProperties,
   stackOverflow,
+  superclassMustBeClass,
+  undefinedProperty,
   undefinedVariable,
   wrongArity,
 } from '../common/errors';
@@ -212,6 +217,29 @@ export class VM {
           this.closeUpvalues(this.stack.length - 1);
           this.pop();
           break;
+        case OpCode.Class:
+          this.stack.push(new VmClass(this.readName(chunk, ip++)));
+          break;
+        case OpCode.GetProperty:
+          this.getProperty(this.readName(chunk, ip++), chunk.lineAt(offset));
+          break;
+        case OpCode.CheckInstance:
+          if (!(this.peek() instanceof VmInstance)) {
+            throw onlyInstancesHaveFields(chunk.lineAt(offset));
+          }
+          break;
+        case OpCode.SetProperty:
+          this.setProperty(this.readName(chunk, ip++));
+          break;
+        case OpCode.Method:
+          this.defineMethod(this.readName(chunk, ip++));
+          break;
+        case OpCode.Inherit:
+          this.inherit(chunk.lineAt(offset));
+          break;
+        case OpCode.GetSuper:
+          this.getSuper(this.readName(chunk, ip++), chunk.lineAt(offset));
+          break;
         default:
           throw new Error(
             `VM bug: unknown instruction ${instruction} at offset ${offset}.`,
@@ -221,8 +249,14 @@ export class VM {
   }
 
   private prepareCall(argCount: number, line: number): Closure | null {
-    const callee = this.valueAt(this.stack.length - 1 - argCount);
-    if (!(callee instanceof Closure || callee instanceof NativeObject)) {
+    const calleeSlot = this.stack.length - 1 - argCount;
+    const callee = this.valueAt(calleeSlot);
+    if (!(
+      callee instanceof Closure ||
+      callee instanceof BoundMethod ||
+      callee instanceof NativeObject ||
+      callee instanceof VmClass
+    )) {
       throw notCallable(line);
     }
     if (argCount !== callee.arity) {
@@ -234,10 +268,92 @@ export class VM {
       this.stack.push(callee.implementation(args));
       return null;
     }
-    if (this.frames.length >= this.maxCallDepth) {
+    const closure = this.fillCalleeSlot(callee, calleeSlot);
+    if (closure !== null && this.frames.length >= this.maxCallDepth) {
       throw stackOverflow(line);
     }
-    return callee;
+    return closure;
+  }
+
+  private fillCalleeSlot(
+    callee: Closure | BoundMethod | VmClass,
+    slot: number,
+  ): Closure | null {
+    if (callee instanceof Closure) {
+      return callee;
+    }
+    if (callee instanceof BoundMethod) {
+      this.stack[slot] = callee.receiver;
+      return callee.method;
+    }
+    this.stack[slot] = new VmInstance(callee);
+    return callee.initializer ?? null;
+  }
+
+  private defineMethod(name: string): void {
+    const method = this.pop();
+    const target = this.peek();
+    if (!(method instanceof Closure && target instanceof VmClass)) {
+      throw new Error(`VM bug: no class and method for '${name}'.`);
+    }
+    target.methods.set(name, method);
+  }
+
+  private inherit(line: number): void {
+    const subclass = this.pop();
+    const superclass = this.peek();
+    if (!(superclass instanceof VmClass)) {
+      throw superclassMustBeClass(line);
+    }
+    if (!(subclass instanceof VmClass)) {
+      throw new Error('VM bug: no class to inherit into.');
+    }
+    subclass.inheritFrom(superclass);
+  }
+
+  private getSuper(name: string, line: number): void {
+    const superclass = this.pop();
+    const receiver = this.pop();
+    if (!(superclass instanceof VmClass && receiver instanceof VmInstance)) {
+      throw new Error(`VM bug: no superclass and instance for '${name}'.`);
+    }
+    this.bindMethod(superclass, receiver, name, line);
+  }
+
+  private getProperty(name: string, line: number): void {
+    const object = this.pop();
+    if (!(object instanceof VmInstance)) {
+      throw onlyInstancesHaveProperties(line);
+    }
+    const field = object.fields.get(name);
+    if (field !== undefined) {
+      this.stack.push(field);
+      return;
+    }
+    this.bindMethod(object.loxClass, object, name, line);
+  }
+
+  private bindMethod(
+    loxClass: VmClass,
+    receiver: VmInstance,
+    name: string,
+    line: number,
+  ): void {
+    const method = loxClass.methods.get(name);
+    if (method === undefined) {
+      throw undefinedProperty(line, name);
+    }
+    this.stack.push(new BoundMethod(receiver, method));
+  }
+
+  private setProperty(name: string): void {
+    const value = this.pop();
+    const object = this.pop();
+    if (!(object instanceof VmInstance)) {
+      throw new Error('VM bug: no instance to set a field on.');
+    }
+    object.fields.set(name, value);
+    this.stack.push(value);
   }
 
   private captureUpvalue(slot: number): Upvalue {

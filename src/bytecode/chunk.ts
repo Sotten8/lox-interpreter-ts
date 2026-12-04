@@ -32,6 +32,13 @@ export enum OpCode {
   GetUpvalue,
   SetUpvalue,
   CloseUpvalue,
+  Class,
+  GetProperty,
+  CheckInstance,
+  SetProperty,
+  Method,
+  Inherit,
+  GetSuper,
 }
 
 export class Chunk {

@@ -49,6 +49,22 @@ export function stackOverflow(line: number): RuntimeError {
   return new RuntimeError(line, 'Stack overflow.');
 }
 
+export function onlyInstancesHaveProperties(line: number): RuntimeError {
+  return new RuntimeError(line, 'Only instances have properties.');
+}
+
+export function onlyInstancesHaveFields(line: number): RuntimeError {
+  return new RuntimeError(line, 'Only instances have fields.');
+}
+
+export function undefinedProperty(line: number, name: string): RuntimeError {
+  return new RuntimeError(line, `Undefined property '${name}'.`);
+}
+
+export function superclassMustBeClass(line: number): RuntimeError {
+  return new RuntimeError(line, 'Superclass must be a class.');
+}
+
 export function formatRuntimeError(error: RuntimeError): string {
   return `${error.message}\n[line ${error.line}]`;
 }
