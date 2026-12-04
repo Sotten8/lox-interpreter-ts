@@ -20,6 +20,7 @@ import type {
   VarStmt,
   WhileStmt,
 } from '../syntax/ast';
+import { INIT_NAME, THIS_NAME } from '../syntax/reserved-names';
 import type { Token } from '../syntax/token';
 
 const UNARY_CODE: Readonly<Record<UnaryOperator['type'], OpCode>> = {
@@ -75,8 +76,11 @@ interface Local {
   isCaptured: boolean;
 }
 
+type FunctionKind = 'function' | 'method' | 'initializer';
+
 interface FunctionState {
   readonly enclosing: FunctionState | null;
+  readonly isInitializer: boolean;
   readonly chunk: Chunk;
   readonly locals: Local[];
   readonly upvalues: UpvalueDescriptor[];
@@ -91,9 +95,11 @@ function newFunctionState(
   enclosing: FunctionState | null,
   slotNames: readonly string[],
   scopeDepth: number,
+  isInitializer: boolean,
 ): FunctionState {
   return {
     enclosing,
+    isInitializer,
     chunk: new Chunk(),
     locals: slotNames.map((name) => ({ name, isCaptured: false })),
     upvalues: [],
@@ -111,7 +117,7 @@ function findLocal(state: FunctionState, name: string): number {
 }
 
 class Compiler {
-  private fn = newFunctionState(null, [], 0);
+  private fn = newFunctionState(null, [], 0, false);
   private line = 1;
 
   compile(statements: readonly Stmt[]): Chunk {
@@ -162,12 +168,22 @@ class Compiler {
     if (stmt.superclass !== null) {
       throw unsupported('superclass');
     }
-    if (stmt.methods.length > 0) {
-      throw unsupported('method');
-    }
     this.declareLocal(stmt.name);
     this.emit(OpCode.Class, this.fn.chunk.addConstant(stmt.name.lexeme));
     this.defineGlobal(stmt.name);
+    this.namedVariable(stmt.name, GET_CODES);
+    for (const method of stmt.methods) {
+      this.method(method);
+    }
+    this.emit(OpCode.Pop);
+  }
+
+  private method(stmt: FunctionStmt): void {
+    const name = stmt.name.lexeme;
+    const kind = name === INIT_NAME ? 'initializer' : 'method';
+    const compiled = this.functionBody(stmt, kind);
+    this.emit(OpCode.Closure, this.fn.chunk.addConstant(compiled));
+    this.emit(OpCode.Method, this.fn.chunk.addConstant(name));
   }
 
   private declareLocal(name: Token): void {
@@ -184,22 +200,25 @@ class Compiler {
 
   private functionDeclaration(stmt: FunctionStmt): void {
     this.declareLocal(stmt.name);
-    const compiled = this.functionBody(stmt);
+    const compiled = this.functionBody(stmt, 'function');
     this.emit(OpCode.Closure, this.fn.chunk.addConstant(compiled));
     this.defineGlobal(stmt.name);
   }
 
-  private functionBody(stmt: FunctionStmt): CompiledFunction {
+  private functionBody(
+    stmt: FunctionStmt,
+    kind: FunctionKind,
+  ): CompiledFunction {
     const enclosing = this.fn;
     const slotNames = [
-      CALLEE_SLOT,
+      kind === 'function' ? CALLEE_SLOT : THIS_NAME,
       ...stmt.params.map((param) => param.lexeme),
     ];
-    this.fn = newFunctionState(enclosing, slotNames, 1);
+    this.fn = newFunctionState(enclosing, slotNames, 1, kind === 'initializer');
     for (const statement of stmt.body) {
       this.statement(statement);
     }
-    this.emit(OpCode.Nil, OpCode.Return);
+    this.returnStatement(null);
     const compiled = new CompiledFunction(
       stmt.name.lexeme,
       stmt.params.length,
@@ -211,10 +230,12 @@ class Compiler {
   }
 
   private returnStatement(value: Expr | null): void {
-    if (value === null) {
-      this.emit(OpCode.Nil);
-    } else {
+    if (value !== null) {
       this.expression(value);
+    } else if (this.fn.isInitializer) {
+      this.emit(OpCode.GetLocal, 0);
+    } else {
+      this.emit(OpCode.Nil);
     }
     this.emit(OpCode.Return);
   }
@@ -314,6 +335,9 @@ class Compiler {
         return;
       case 'set':
         this.setProperty(expr);
+        return;
+      case 'this':
+        this.namedVariable(expr.keyword, GET_CODES);
         return;
       default:
         throw unsupported(expr.kind);

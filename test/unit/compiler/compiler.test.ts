@@ -619,9 +619,7 @@ describe('compiler: closing upvalues', () => {
 
 describe('compiler: not supported yet', () => {
   it.each([
-    ['class A { m() {} }', 'method'],
     ['class B {} class A < B {}', 'superclass'],
-    ['print this;', 'this'],
     ['print super.x;', 'super'],
   ])('rejects %s', (source, kind) => {
     expect(() => compileSource(source)).toThrow(
@@ -635,12 +633,14 @@ describe('compiler: classes', () => {
     expect(codeOf('class Kettle {}')).toEqual([
       ...[OpCode.Class, 0],
       ...[OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2, OpCode.Pop],
       OpCode.Return,
     ]);
   });
 
-  it('keeps the class name as both constants', () => {
+  it('keeps the class name for each of its global instructions', () => {
     expect(compileSource('class Kettle {}').constants).toEqual([
+      'Kettle',
       'Kettle',
       'Kettle',
     ]);
@@ -649,6 +649,7 @@ describe('compiler: classes', () => {
   it('keeps a class in a block as a local', () => {
     expect(codeOf('{ class Kettle {} Kettle; }')).toEqual([
       ...[OpCode.Class, 0],
+      ...[OpCode.GetLocal, 0, OpCode.Pop],
       ...[OpCode.GetLocal, 0],
       ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
     ]);
@@ -656,7 +657,8 @@ describe('compiler: classes', () => {
 
   it('closes a captured local class', () => {
     expect(codeOf('{ class Kettle {} fun f() { Kettle; } }')).toEqual([
-      ...[OpCode.Class, 0, OpCode.Closure, 1],
+      ...[OpCode.Class, 0, OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.Closure, 1],
       ...[OpCode.Pop, OpCode.CloseUpvalue, OpCode.Return],
     ]);
   });
@@ -695,5 +697,151 @@ describe('compiler: properties', () => {
 
   it('gives the instance check the line of the property name', () => {
     expect(compileSource('nil\n.size\n= 1;').lineAt(1)).toBe(2);
+  });
+});
+
+function methodIn(source: string, name: string): CompiledFunction {
+  const found = compileSource(source).constants.find(
+    (value) => value instanceof CompiledFunction && value.name === name,
+  );
+  if (!(found instanceof CompiledFunction)) {
+    throw new Error(`No method ${name}.`);
+  }
+  return found;
+}
+
+describe('compiler: methods', () => {
+  it('adds a method to the class on top of the stack', () => {
+    expect(codeOf('class Kettle { boil() {} }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2],
+      ...[OpCode.Closure, 3, OpCode.Method, 4],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('keeps the method name as a constant', () => {
+    expect(compileSource('class Kettle { boil() {} }').constants[4]).toBe(
+      'boil',
+    );
+  });
+
+  it('adds methods in their order', () => {
+    expect(codeOf('class Kettle { boil() {} pour() {} }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.DefineGlobal, 1],
+      ...[OpCode.GetGlobal, 2],
+      ...[OpCode.Closure, 3, OpCode.Method, 4],
+      ...[OpCode.Closure, 5, OpCode.Method, 6],
+      ...[OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('adds a method to a local class', () => {
+    expect(codeOf('{ class Kettle { boil() {} } }')).toEqual([
+      ...[OpCode.Class, 0, OpCode.GetLocal, 0],
+      ...[OpCode.Closure, 1, OpCode.Method, 2],
+      ...[OpCode.Pop, OpCode.Pop, OpCode.Return],
+    ]);
+  });
+
+  it('captures the local class that a method names', () => {
+    const source = '{ class Kettle { copy() { Kettle; } } }';
+
+    expect(methodIn(source, 'copy').upvalues).toEqual([
+      { index: 0, isLocal: true },
+    ]);
+  });
+
+  it('keeps the number of parameters of a method', () => {
+    expect(methodIn('class K { fill(a, b) {} }', 'fill').arity).toBe(2);
+  });
+
+  it('returns nil at the end of a method', () => {
+    expect(methodIn('class K { boil() {} }', 'boil').chunk.code).toEqual([
+      OpCode.Nil,
+      OpCode.Return,
+    ]);
+  });
+
+  it('returns nil on a bare return in a method', () => {
+    expect(
+      methodIn('class K { boil() { return; } }', 'boil').chunk.code,
+    ).toEqual([OpCode.Nil, OpCode.Return, OpCode.Nil, OpCode.Return]);
+  });
+});
+
+describe('compiler: this', () => {
+  it('reads this from the first slot of a method', () => {
+    expect(methodIn('class K { me() { this; } }', 'me').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 0, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('numbers the parameters of a method after this', () => {
+    expect(methodIn('class K { give(a) { a; } }', 'give').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 1, OpCode.Pop],
+      ...[OpCode.Nil, OpCode.Return],
+    ]);
+  });
+
+  it('captures this in a function inside a method', () => {
+    const method = methodIn(
+      'class K { make() { fun inner() { this; } } }',
+      'make',
+    );
+
+    expect(firstFunctionIn(method).upvalues).toEqual([
+      { index: 0, isLocal: true },
+    ]);
+  });
+
+  it('gives this the line of the keyword', () => {
+    const method = methodIn('class K { me() {\n\nthis; } }', 'me');
+
+    expect(method.chunk.lineAt(0)).toBe(3);
+  });
+});
+
+describe('compiler: initializers', () => {
+  it('returns this at the end of init', () => {
+    expect(methodIn('class K { init() {} }', 'init').chunk.code).toEqual([
+      ...[OpCode.GetLocal, 0],
+      OpCode.Return,
+    ]);
+  });
+
+  it('returns this on a bare return in init', () => {
+    expect(
+      methodIn('class K { init() { return; } }', 'init').chunk.code,
+    ).toEqual([
+      ...[OpCode.GetLocal, 0, OpCode.Return],
+      ...[OpCode.GetLocal, 0, OpCode.Return],
+    ]);
+  });
+
+  it('returns nil from a function inside init', () => {
+    const init = methodIn('class K { init() { fun helper() {} } }', 'init');
+
+    expect(firstFunctionIn(init).chunk.code).toEqual([
+      OpCode.Nil,
+      OpCode.Return,
+    ]);
+  });
+
+  it('returns this from init again after a function inside it', () => {
+    const init = methodIn('class K { init() { fun helper() {} } }', 'init');
+
+    expect(init.chunk.code.slice(-3)).toEqual([
+      ...[OpCode.GetLocal, 0],
+      OpCode.Return,
+    ]);
+  });
+
+  it('compiles a function named init outside a class as a function', () => {
+    expect(functionIn('fun init() {}').chunk.code).toEqual([
+      OpCode.Nil,
+      OpCode.Return,
+    ]);
   });
 });
