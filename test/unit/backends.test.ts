@@ -1345,6 +1345,16 @@ describe.each(BACKENDS)('%s: depth of method calls', (backend) => {
       (n) =>
         `class A { init(n) { if (n > 0) this.init(n - 1); } } A(0).init(${n});`,
     ],
+    [
+      'inherited initializers',
+      (n) =>
+        `class A { init(n) { if (n > 0) B(n - 1); } } class B < A {} B(${n});`,
+    ],
+    [
+      'calls through super',
+      (n) =>
+        `class A { m(n) { if (n > 0) this.up(n - 1); } } class B < A { up(n) { super.m(n); } } B().m(${n - 1});`,
+    ],
   ];
 
   it.each(paths)('allows %s nested up to the limit', (_, program) => {
@@ -1389,6 +1399,243 @@ describe.each(BACKENDS)('%s: depth of method calls', (backend) => {
       'class Mirror {\ninit() { Mirror(); } }\nMirror();',
       2,
       'Stack overflow.',
+    );
+  });
+});
+
+describe.each(BACKENDS)('%s: inheritance', (backend) => {
+  const bird =
+    'class Bird { sing() { print "tweet"; } greet() { print this.name(); } name() { return "bird"; } } ';
+
+  it.each([
+    [
+      'gives a subclass the methods of its superclass',
+      bird + 'class Finch < Bird {} Finch().sing();',
+      ['tweet'],
+    ],
+    [
+      'lets a subclass override a method',
+      bird +
+        'class Owl < Bird { sing() { print "hoot"; } } Owl().sing(); Bird().sing();',
+      ['hoot', 'tweet'],
+    ],
+    [
+      'runs an inherited method with the override of the subclass',
+      bird +
+        'class Owl < Bird { name() { return "owl"; } } Owl().greet(); Bird().greet();',
+      ['owl', 'bird'],
+    ],
+    [
+      'inherits through two levels',
+      bird + 'class Finch < Bird {} class Canary < Finch {} Canary().sing();',
+      ['tweet'],
+    ],
+    [
+      'keeps the subclasses of one class apart',
+      bird +
+        'class Owl < Bird { sing() { print "hoot"; } } class Crow < Bird { sing() { print "caw"; } } Owl().sing(); Crow().sing();',
+      ['hoot', 'caw'],
+    ],
+    [
+      'prints a subclass under its own name',
+      bird + 'class Finch < Bird {} print Finch; print Finch();',
+      ['Finch', 'Finch instance'],
+    ],
+    [
+      'inherits init with its parameters',
+      'class Crate { init(size) { this.size = size; } } class Chest < Crate {} print Chest(4).size;',
+      ['4'],
+    ],
+    [
+      'prefers its own init',
+      'class Crate { init(size) { this.size = size; } } class Chest < Crate { init() { this.size = 9; } } print Chest().size;',
+      ['9'],
+    ],
+    [
+      'keeps its superclass methods after the name is reassigned',
+      bird + 'class Finch < Bird {} Bird = nil; Finch().sing();',
+      ['tweet'],
+    ],
+    [
+      'works with local classes',
+      '{ class Crate { kind() { return "crate"; } } class Chest < Crate {} print Chest().kind(); }',
+      ['crate'],
+    ],
+    [
+      'keeps the locals declared after a subclass in place',
+      '{ class Crate {} class Chest < Crate {} var after = "after"; print after; print Chest; }',
+      ['after', 'Chest'],
+    ],
+    [
+      'leaves the globals declared after a subclass visible',
+      'class Crate {} class Chest < Crate {} var after = 5; fun show() { print after; } show();',
+      ['5'],
+    ],
+    [
+      'can be declared inside a function and returned',
+      bird +
+        'fun make() { class Finch < Bird {} return Finch; } make()().sing();',
+      ['tweet'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it.each([
+    ['a number', 'var Rock = 3;'],
+    ['a string', 'var Rock = "Rock";'],
+    ['nil', 'var Rock;'],
+    ['a function', 'fun Rock() {}'],
+    ['an instance', 'class Stone {} var Rock = Stone();'],
+  ])('rejects %s as a superclass', (_, declaration) => {
+    expectRuntimeError(
+      backend,
+      `${declaration}\nclass Pebble < Rock {}`,
+      2,
+      'Superclass must be a class.',
+    );
+  });
+
+  it('rejects a built-in function as a superclass', () => {
+    expectRuntimeError(
+      backend,
+      'class Pebble < clock {}',
+      1,
+      'Superclass must be a class.',
+    );
+  });
+
+  it('reports the line of the superclass name', () => {
+    expectRuntimeError(
+      backend,
+      'var Rock = 1;\nclass Pebble\n<\nRock {}',
+      4,
+      'Superclass must be a class.',
+    );
+  });
+
+  it('reports an undefined superclass', () => {
+    expectRuntimeError(
+      backend,
+      'class Pebble\n< Ghost {}',
+      2,
+      "Undefined variable 'Ghost'.",
+    );
+  });
+
+  it('checks the arguments of an inherited init', () => {
+    expectRuntimeError(
+      backend,
+      'class Crate { init(size) {} } class Chest < Crate {}\nChest();',
+      2,
+      'Expected 1 arguments but got 0.',
+    );
+  });
+});
+
+describe.each(BACKENDS)('%s: super', (backend) => {
+  const pump =
+    'class Pump { run() { print "pump"; } label() { return this.id; } add(a, b) { return a - b; } } ';
+
+  it.each([
+    [
+      'calls the method of the superclass',
+      pump +
+        'class Booster < Pump { run() { super.run(); print "boost"; } } Booster().run();',
+      ['pump', 'boost'],
+    ],
+    [
+      'starts from the class that contains it, not from the instance',
+      pump +
+        'class Booster < Pump { run() { print "boost"; } check() { super.run(); } } class Turbo < Booster {} Turbo().check();',
+      ['pump'],
+    ],
+    [
+      'finds a method two levels up',
+      pump +
+        'class Booster < Pump {} class Turbo < Booster { run() { super.run(); } } Turbo().run();',
+      ['pump'],
+    ],
+    [
+      'keeps this in the superclass method',
+      pump +
+        'class Booster < Pump { label() { return "no"; } show() { this.id = "b7"; print super.label(); } } Booster().show();',
+      ['b7'],
+    ],
+    [
+      'passes the arguments and gives the result',
+      pump +
+        'class Booster < Pump { less() { return super.add(10, 3); } } print Booster().less();',
+      ['7'],
+    ],
+    [
+      'gives a method that remembers the instance',
+      pump +
+        'class Booster < Pump { grab() { this.id = "g1"; return super.label; } } var later = Booster().grab(); print later();',
+      ['g1'],
+    ],
+    [
+      'works in a function inside a method',
+      pump +
+        'class Booster < Pump { plan() { fun later() { super.run(); } return later; } } Booster().plan()();',
+      ['pump'],
+    ],
+    [
+      'ignores a field with the name of the method',
+      pump +
+        'class Booster < Pump { go() { this.run = nil; super.run(); } } Booster().go();',
+      ['pump'],
+    ],
+    [
+      'runs the init of the superclass',
+      'class Crate { init(size) { this.size = size; } } class Chest < Crate { init() { super.init(6); this.locked = true; } } var c = Chest(); print c.size; print c.locked;',
+      ['6', 'true'],
+    ],
+    [
+      'gives the instance from the init of the superclass',
+      'class Crate { init() {} } class Chest < Crate { init() { print super.init() == this; } } Chest();',
+      ['true'],
+    ],
+    [
+      'belongs to each class of a chain',
+      'class A { say() { print "a"; } } class B < A { say() { super.say(); print "b"; } } class C < B { say() { super.say(); print "c"; } } C().say();',
+      ['a', 'b', 'c'],
+    ],
+    [
+      'belongs to the inner class of a nested declaration',
+      pump +
+        'class Fan { run() { print "fan"; } } class Booster < Pump { build() { class Cooler < Fan { run() { super.run(); } } Cooler().run(); super.run(); } } Booster().build();',
+      ['fan', 'pump'],
+    ],
+  ])('%s', (_, source, output) => {
+    expectOutput(backend, source, output);
+  });
+
+  it('reports a method that the superclass does not have', () => {
+    expectRuntimeError(
+      backend,
+      'class A {} class B < A { own() {} m() {\nsuper.own(); } } B().m();',
+      2,
+      "Undefined property 'own'.",
+    );
+  });
+
+  it('looks the method up before it computes the arguments', () => {
+    const source =
+      'fun side() { print "arg"; } class A {} class B < A { m() { super.nope(side()); } } B().m();';
+
+    expect(run(source, { backend })).toMatchObject({
+      output: [],
+      errors: ["Undefined property 'nope'.\n[line 1]"],
+    });
+  });
+
+  it('checks the arguments of a superclass method', () => {
+    expectRuntimeError(
+      backend,
+      pump + 'class B < Pump { m() {\nsuper.add(1); } } B().m();',
+      2,
+      'Expected 2 arguments but got 1.',
     );
   });
 });
