@@ -36,18 +36,30 @@ export interface RunOptions {
   readonly output?: Output;
 }
 
-type Execute = (
-  statements: readonly Stmt[],
-  locals: Locals,
-  output: Output,
-  maxCallDepth: number | undefined,
-) => RuntimeError | null;
+interface Executable {
+  readonly errors: readonly CompileError[];
+  execute(
+    output: Output,
+    maxCallDepth: number | undefined,
+  ): RuntimeError | null;
+}
 
-const EXECUTORS: Record<Backend, Execute> = {
-  tree: (statements, locals, output, maxCallDepth) =>
-    new Interpreter(output, maxCallDepth).interpret(statements, locals),
-  vm: (statements, _locals, output, maxCallDepth) =>
-    new VM(output, maxCallDepth).interpret(compile(statements)),
+type Prepare = (statements: readonly Stmt[], locals: Locals) => Executable;
+
+const BACKEND_PREPARERS: Record<Backend, Prepare> = {
+  tree: (statements, locals) => ({
+    errors: [],
+    execute: (output, maxCallDepth) =>
+      new Interpreter(output, maxCallDepth).interpret(statements, locals),
+  }),
+  vm: (statements) => {
+    const { chunk, errors } = compile(statements);
+    return {
+      errors,
+      execute: (output, maxCallDepth) =>
+        new VM(output, maxCallDepth).interpret(chunk),
+    };
+  },
 };
 
 function checkMaxCallDepth(depth: number | undefined): void {
@@ -95,11 +107,15 @@ export function run(source: string, options: RunOptions = {}): RunResult {
     return compileFailure(resolved.errors);
   }
 
+  const prepare = BACKEND_PREPARERS[options.backend ?? 'tree'];
+  const executable = prepare(parsed.statements, resolved.locals);
+
+  if (executable.errors.length > 0) {
+    return compileFailure(executable.errors);
+  }
+
   const output: string[] = [];
-  const execute = EXECUTORS[options.backend ?? 'tree'];
-  const error = execute(
-    parsed.statements,
-    resolved.locals,
+  const error = executable.execute(
     options.output ?? ((line) => output.push(line)),
     options.maxCallDepth,
   );

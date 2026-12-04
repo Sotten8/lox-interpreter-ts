@@ -9,7 +9,7 @@ import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
 
 function compileSource(source: string): Chunk {
-  return compile(parse(scan(source).tokens).statements);
+  return compile(parse(scan(source).tokens).statements).chunk;
 }
 
 const codeOf = (source: string): number[] => compileSource(source).code;

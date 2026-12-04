@@ -1,17 +1,22 @@
 import {
   Chunk,
   CompiledFunction,
+  MAX_CONSTANTS,
+  MAX_JUMP,
+  MAX_LOCALS,
+  MAX_UPVALUES,
   OpCode,
   type UpvalueDescriptor,
 } from '../bytecode/chunk';
 import { assertNever } from '../common/assert-never';
+import { compileErrorAt, type CompileError } from '../common/errors';
 import type {
   BinaryOperator,
   ClassStmt,
   Expr,
   FunctionStmt,
   IfStmt,
-  LiteralValue,
+  LiteralExpr,
   LogicalExpr,
   LogicalOperator,
   SetExpr,
@@ -22,6 +27,7 @@ import type {
   VarStmt,
   WhileStmt,
 } from '../syntax/ast';
+import type { LoxValue } from '../runtime/values';
 import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import type { Token } from '../syntax/token';
 
@@ -49,8 +55,22 @@ const SHORT_CIRCUIT_CODE: Readonly<Record<LogicalOperator['type'], OpCode>> = {
   OR: OpCode.JumpIfTrue,
 };
 
-export function compile(statements: readonly Stmt[]): Chunk {
+export interface CompileResult {
+  readonly chunk: Chunk;
+  readonly errors: readonly CompileError[];
+}
+
+export function compile(statements: readonly Stmt[]): CompileResult {
   return new Compiler().compile(statements);
+}
+
+class LimitError extends Error {
+  readonly error: CompileError;
+
+  constructor(token: Token, message: string) {
+    super(message);
+    this.error = compileErrorAt(token, message);
+  }
 }
 
 const CALLEE_SLOT = '';
@@ -118,12 +138,20 @@ class Compiler {
   private fn = newFunctionState(null, [], 0, false);
   private line = 1;
 
-  compile(statements: readonly Stmt[]): Chunk {
-    for (const statement of statements) {
-      this.statement(statement);
+  compile(statements: readonly Stmt[]): CompileResult {
+    const script = this.fn.chunk;
+    try {
+      for (const statement of statements) {
+        this.statement(statement);
+      }
+    } catch (error) {
+      if (error instanceof LimitError) {
+        return { chunk: script, errors: [error.error] };
+      }
+      throw error;
     }
     this.emit(OpCode.Return);
-    return this.fn.chunk;
+    return { chunk: script, errors: [] };
   }
 
   private statement(stmt: Stmt): void {
@@ -164,7 +192,7 @@ class Compiler {
 
   private classDeclaration(stmt: ClassStmt): void {
     this.declareLocal(stmt.name);
-    this.emit(OpCode.Class, this.fn.chunk.addConstant(stmt.name.lexeme));
+    this.emit(OpCode.Class, this.nameConstant(stmt.name));
     this.defineGlobal(stmt.name);
     const superclass = stmt.superclass;
     if (superclass === null) {
@@ -179,7 +207,7 @@ class Compiler {
 
   private inherit(name: Token, superclass: VariableExpr): void {
     this.expression(superclass);
-    this.addLocal(SUPER_NAME);
+    this.addLocal(SUPER_NAME, superclass.name);
     this.namedVariable(name, GET_CODES);
     this.line = superclass.name.line;
     this.emit(OpCode.Inherit);
@@ -194,33 +222,35 @@ class Compiler {
   }
 
   private method(stmt: FunctionStmt): void {
-    const name = stmt.name.lexeme;
-    const kind = name === INIT_NAME ? 'initializer' : 'method';
+    const kind = stmt.name.lexeme === INIT_NAME ? 'initializer' : 'method';
     const compiled = this.functionBody(stmt, kind);
-    this.emit(OpCode.Closure, this.fn.chunk.addConstant(compiled));
-    this.emit(OpCode.Method, this.fn.chunk.addConstant(name));
+    this.emit(OpCode.Closure, this.constant(compiled, stmt.name));
+    this.emit(OpCode.Method, this.nameConstant(stmt.name));
   }
 
   private declareLocal(name: Token): void {
     if (this.fn.scopeDepth > 0) {
-      this.addLocal(name.lexeme);
+      this.addLocal(name.lexeme, name);
     }
   }
 
-  private addLocal(name: string): void {
+  private addLocal(name: string, token: Token): void {
+    if (this.fn.locals.length >= MAX_LOCALS) {
+      throw new LimitError(token, 'Too many local variables in function.');
+    }
     this.fn.locals.push({ name, isCaptured: false });
   }
 
   private defineGlobal(name: Token): void {
     if (this.fn.scopeDepth === 0) {
-      this.emit(OpCode.DefineGlobal, this.fn.chunk.addConstant(name.lexeme));
+      this.emit(OpCode.DefineGlobal, this.nameConstant(name));
     }
   }
 
   private functionDeclaration(stmt: FunctionStmt): void {
     this.declareLocal(stmt.name);
     const compiled = this.functionBody(stmt, 'function');
-    this.emit(OpCode.Closure, this.fn.chunk.addConstant(compiled));
+    this.emit(OpCode.Closure, this.constant(compiled, stmt.name));
     this.defineGlobal(stmt.name);
   }
 
@@ -265,12 +295,12 @@ class Compiler {
     this.emit(OpCode.Pop);
     this.statement(stmt.thenBranch);
     const endJump = this.emitJump(OpCode.Jump);
-    this.patchJump(elseJump);
+    this.patchJump(elseJump, stmt.thenEnd);
     this.emit(OpCode.Pop);
     if (stmt.elseBranch !== null) {
       this.statement(stmt.elseBranch);
     }
-    this.patchJump(endJump);
+    this.patchJump(endJump, stmt.thenEnd);
   }
 
   private whileStatement(stmt: WhileStmt): void {
@@ -279,8 +309,8 @@ class Compiler {
     const exitJump = this.emitJump(OpCode.JumpIfFalse);
     this.emit(OpCode.Pop);
     this.statement(stmt.body);
-    this.emit(OpCode.Jump, loopStart);
-    this.patchJump(exitJump);
+    this.emitLoop(loopStart, stmt.bodyEnd);
+    this.patchJump(exitJump, stmt.bodyEnd);
     this.emit(OpCode.Pop);
   }
 
@@ -316,7 +346,7 @@ class Compiler {
   private expression(expr: Expr): void {
     switch (expr.kind) {
       case 'literal':
-        this.literal(expr.value);
+        this.literal(expr);
         return;
       case 'grouping':
         this.expression(expr.expression);
@@ -353,10 +383,7 @@ class Compiler {
       case 'get':
         this.expression(expr.object);
         this.line = expr.name.line;
-        this.emit(
-          OpCode.GetProperty,
-          this.fn.chunk.addConstant(expr.name.lexeme),
-        );
+        this.emit(OpCode.GetProperty, this.nameConstant(expr.name));
         return;
       case 'set':
         this.setProperty(expr);
@@ -376,7 +403,7 @@ class Compiler {
     this.namedVariable({ ...expr.keyword, lexeme: THIS_NAME }, GET_CODES);
     this.namedVariable(expr.keyword, GET_CODES);
     this.line = expr.method.line;
-    this.emit(OpCode.GetSuper, this.fn.chunk.addConstant(expr.method.lexeme));
+    this.emit(OpCode.GetSuper, this.nameConstant(expr.method));
   }
 
   private setProperty(expr: SetExpr): void {
@@ -384,7 +411,7 @@ class Compiler {
     this.line = expr.name.line;
     this.emit(OpCode.CheckInstance);
     this.expression(expr.value);
-    this.emit(OpCode.SetProperty, this.fn.chunk.addConstant(expr.name.lexeme));
+    this.emit(OpCode.SetProperty, this.nameConstant(expr.name));
   }
 
   private logical(expr: LogicalExpr): void {
@@ -392,7 +419,7 @@ class Compiler {
     const endJump = this.emitJump(SHORT_CIRCUIT_CODE[expr.operator.type]);
     this.emit(OpCode.Pop);
     this.expression(expr.right);
-    this.patchJump(endJump);
+    this.patchJump(endJump, expr.operator);
   }
 
   private namedVariable(name: Token, codes: VariableCodes): void {
@@ -402,33 +429,37 @@ class Compiler {
       this.emit(codes.local, slot);
       return;
     }
-    const upvalue = this.resolveUpvalue(this.fn, name.lexeme);
+    const upvalue = this.resolveUpvalue(this.fn, name);
     if (upvalue !== -1) {
       this.emit(codes.upvalue, upvalue);
       return;
     }
-    this.emit(codes.global, this.fn.chunk.addConstant(name.lexeme));
+    this.emit(codes.global, this.nameConstant(name));
   }
 
-  private resolveUpvalue(state: FunctionState, name: string): number {
+  private resolveUpvalue(state: FunctionState, name: Token): number {
     const enclosing = state.enclosing;
     if (enclosing === null) {
       return -1;
     }
-    const slot = findLocal(enclosing, name);
+    const slot = findLocal(enclosing, name.lexeme);
     const local = enclosing.locals[slot];
     if (local !== undefined) {
       local.isCaptured = true;
-      return this.addUpvalue(state, { index: slot, isLocal: true });
+      return this.addUpvalue(state, { index: slot, isLocal: true }, name);
     }
     const outer = this.resolveUpvalue(enclosing, name);
     if (outer !== -1) {
-      return this.addUpvalue(state, { index: outer, isLocal: false });
+      return this.addUpvalue(state, { index: outer, isLocal: false }, name);
     }
     return -1;
   }
 
-  private addUpvalue(state: FunctionState, wanted: UpvalueDescriptor): number {
+  private addUpvalue(
+    state: FunctionState,
+    wanted: UpvalueDescriptor,
+    token: Token,
+  ): number {
     const existing = state.upvalues.findIndex(
       (upvalue) =>
         upvalue.index === wanted.index && upvalue.isLocal === wanted.isLocal,
@@ -436,17 +467,32 @@ class Compiler {
     if (existing !== -1) {
       return existing;
     }
+    if (state.upvalues.length >= MAX_UPVALUES) {
+      throw new LimitError(token, 'Too many closure variables in function.');
+    }
     return state.upvalues.push(wanted) - 1;
   }
 
-  private literal(value: LiteralValue): void {
+  private literal({ value, token }: LiteralExpr): void {
     if (value === null) {
       this.emit(OpCode.Nil);
     } else if (typeof value === 'boolean') {
       this.emit(value ? OpCode.True : OpCode.False);
     } else {
-      this.emit(OpCode.Constant, this.fn.chunk.addConstant(value));
+      this.emit(OpCode.Constant, this.constant(value, token));
     }
+  }
+
+  private nameConstant(name: Token): number {
+    return this.constant(name.lexeme, name);
+  }
+
+  private constant(value: LoxValue, token: Token): number {
+    const index = this.fn.chunk.addConstant(value);
+    if (index >= MAX_CONSTANTS) {
+      throw new LimitError(token, 'Too many constants in one chunk.');
+    }
+    return index;
   }
 
   private emitJump(opcode: OpCode): number {
@@ -454,8 +500,19 @@ class Compiler {
     return this.fn.chunk.code.length - 1;
   }
 
-  private patchJump(operand: number): void {
-    this.fn.chunk.code[operand] = this.fn.chunk.code.length;
+  private patchJump(operand: number, token: Token): void {
+    const target = this.fn.chunk.code.length;
+    if (target - (operand + 1) > MAX_JUMP) {
+      throw new LimitError(token, 'Too much code to jump over.');
+    }
+    this.fn.chunk.code[operand] = target;
+  }
+
+  private emitLoop(loopStart: number, token: Token): void {
+    this.emit(OpCode.Jump, loopStart);
+    if (this.fn.chunk.code.length - loopStart > MAX_JUMP) {
+      throw new LimitError(token, 'Loop body too large.');
+    }
   }
 
   private emit(...bytes: number[]): void {
