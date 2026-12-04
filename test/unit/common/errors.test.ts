@@ -8,6 +8,7 @@ import {
   onlyInstancesHaveFields,
   onlyInstancesHaveProperties,
   stackOverflow,
+  superclassMustBeClass,
   undefinedProperty,
   undefinedVariable,
   wrongArity,
@@ -164,5 +165,17 @@ describe('formatRuntimeError', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error.line).toBe(9);
     expect(error.message).toBe('Bad.');
+  });
+});
+
+describe('superclassMustBeClass', () => {
+  it('names the superclass and keeps the line', () => {
+    expect(formatRuntimeError(superclassMustBeClass(6))).toBe(
+      'Superclass must be a class.\n[line 6]',
+    );
+  });
+
+  it('is a Lox runtime error', () => {
+    expect(superclassMustBeClass(1)).toBeInstanceOf(RuntimeError);
   });
 });

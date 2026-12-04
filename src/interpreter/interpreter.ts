@@ -35,6 +35,7 @@ import {
   onlyInstancesHaveFields,
   onlyInstancesHaveProperties,
   stackOverflow,
+  superclassMustBeClass,
   undefinedProperty,
   wrongArity,
 } from '../common/errors';
@@ -123,10 +124,7 @@ export class Interpreter {
         if (stmt.superclass !== null) {
           const value = this.evaluate(stmt.superclass);
           if (!(value instanceof LoxClass)) {
-            throw new RuntimeError(
-              stmt.superclass.name.line,
-              'Superclass must be a class.',
-            );
+            throw superclassMustBeClass(stmt.superclass.name.line);
           }
           superclass = value;
         }
