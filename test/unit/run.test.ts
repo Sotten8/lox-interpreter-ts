@@ -489,6 +489,64 @@ describe('run: height of the tree', () => {
   );
 });
 
+describe.each(BACKENDS)('run: tallest trees on %s', (backend) => {
+  const n = MAX_TREE_HEIGHT - 2;
+  const blocks = MAX_NESTING - 1;
+
+  it.each([
+    [
+      'a sum of a local',
+      `{ var a = 1; print a${' + a'.repeat(n - 1)}; }`,
+      String(n),
+    ],
+    ['a logical chain', `print nil${' or nil'.repeat(n - 1)} or true;`, 'true'],
+    [
+      'a chain of calls',
+      `fun again() { return again; }\nagain${'()'.repeat(n)};\nprint true;`,
+      'true',
+    ],
+    [
+      'a chain of else if branches',
+      `${'if (false) nil; else '.repeat(n)}print true;`,
+      'true',
+    ],
+    [
+      'a sum inside the deepest blocks',
+      `${'{'.repeat(blocks)}var a = 1; print a${' + a'.repeat(n - blocks)};${'}'.repeat(blocks)}`,
+      String(n - blocks + 1),
+    ],
+  ])('runs %s as tall as the limit', (_, source, printed) => {
+    expect(run(source, { backend })).toEqual({
+      output: [printed],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+});
+
+describe('run: tallest trees with too many constants for the VM', () => {
+  const n = MAX_TREE_HEIGHT - 2;
+
+  it.each([
+    [
+      'a sum of literals',
+      `print 1${' + 1'.repeat(n)};`,
+      "[line 1] Error at '1': Too many constants in one chunk.",
+    ],
+    [
+      'a chain of properties',
+      `var node;\nnode${'.next'.repeat(n)};`,
+      "[line 2] Error at 'next': Too many constants in one chunk.",
+    ],
+  ])('gives a compile error for %s', (_, source, error) => {
+    expect(run(source, { backend: 'vm' })).toEqual({
+      output: [],
+      errors: [error],
+      exitCode: 65,
+    });
+  });
+});
+
 describe('printAst', () => {
   it('gives one tree for every statement and exits with 0', () => {
     expect(printAst('var speed = 3;\nprint speed * 2;')).toEqual({
