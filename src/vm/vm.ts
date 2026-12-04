@@ -35,6 +35,8 @@ import {
   type NativeValue,
 } from '../runtime/values';
 
+export const MAX_STACK_SIZE = 1_000_000;
+
 interface Frame {
   readonly chunk: Chunk;
   readonly ip: number;
@@ -269,10 +271,17 @@ export class VM {
       return null;
     }
     const closure = this.fillCalleeSlot(callee, calleeSlot);
-    if (closure !== null && this.frames.length >= this.maxCallDepth) {
+    if (closure !== null && this.isOutOfRoom()) {
       throw stackOverflow(line);
     }
     return closure;
+  }
+
+  private isOutOfRoom(): boolean {
+    return (
+      this.frames.length >= this.maxCallDepth ||
+      this.stack.length > MAX_STACK_SIZE
+    );
   }
 
   private fillCalleeSlot(
