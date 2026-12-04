@@ -36,6 +36,7 @@ export enum OpCode {
   GetProperty,
   CheckInstance,
   SetProperty,
+  Method,
 }
 
 export class Chunk {
