@@ -277,7 +277,7 @@ describe.each(BACKENDS)('%s: if', (backend) => {
   });
 
   it('chooses the last branch of a long chain', () => {
-    const chain = 'if (false) 1; else '.repeat(1000);
+    const chain = 'if (false) nil; else '.repeat(1000);
 
     expectOutput(backend, `${chain}print "last";`, ['last']);
   });
