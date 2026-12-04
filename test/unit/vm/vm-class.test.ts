@@ -87,3 +87,49 @@ describe('vm instance', () => {
     expect(new VmInstance(harbor).fields.has('depth')).toBe(false);
   });
 });
+
+describe('vm class: inheritance', () => {
+  const parent = (): VmClass => {
+    const pier = new VmClass('Pier');
+    pier.methods.set('init', method('init', 2));
+    pier.methods.set('dock', method('dock', 0));
+    return pier;
+  };
+
+  it('takes the methods of its superclass', () => {
+    const pier = parent();
+    const harbor = new VmClass('Harbor');
+
+    harbor.inheritFrom(pier);
+
+    expect(harbor.methods.get('dock')).toBe(pier.methods.get('dock'));
+  });
+
+  it('takes the arguments of an inherited init', () => {
+    const harbor = new VmClass('Harbor');
+
+    harbor.inheritFrom(parent());
+
+    expect(harbor.arity).toBe(2);
+  });
+
+  it('replaces an inherited method with its own', () => {
+    const harbor = new VmClass('Harbor');
+    const own = method('dock', 1);
+
+    harbor.inheritFrom(parent());
+    harbor.methods.set('dock', own);
+
+    expect(harbor.methods.get('dock')).toBe(own);
+  });
+
+  it('does not add its methods to the superclass', () => {
+    const pier = parent();
+    const harbor = new VmClass('Harbor');
+
+    harbor.inheritFrom(pier);
+    harbor.methods.set('anchor', method('anchor', 0));
+
+    expect(pier.methods.has('anchor')).toBe(false);
+  });
+});

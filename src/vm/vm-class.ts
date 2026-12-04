@@ -16,6 +16,12 @@ export class VmClass implements ClassValue {
     this.name = name;
   }
 
+  inheritFrom(superclass: VmClass): void {
+    for (const [name, method] of superclass.methods) {
+      this.methods.set(name, method);
+    }
+  }
+
   get initializer(): Closure | undefined {
     return this.methods.get(INIT_NAME);
   }
