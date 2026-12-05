@@ -46,12 +46,26 @@ const FRAGMENTS = [
   '\u00e9',
 ];
 
-const loxLike = fc
-  .array(fc.constantFrom(...FRAGMENTS), { maxLength: 40 })
-  .map((parts) => parts.join(''));
+const MOST_FRAGMENTS = 40;
+const MOST_PRINTABLE = 80;
+const MOST_CHARACTERS = 40;
 
-const printable = fc.string({ maxLength: 80 });
-const anyCharacters = fc.string({ unit: 'binary', maxLength: 40 });
+const partsOf = (pool: readonly string[]) =>
+  fc.array(fc.constantFrom(...pool), {
+    maxLength: MOST_FRAGMENTS,
+    size: 'max',
+  });
+
+const textOf = (pool: readonly string[]) =>
+  partsOf(pool).map((parts) => parts.join(''));
+
+const loxLike = textOf(FRAGMENTS);
+const printable = fc.string({ maxLength: MOST_PRINTABLE, size: 'max' });
+const anyCharacters = fc.string({
+  unit: 'binary',
+  maxLength: MOST_CHARACTERS,
+  size: 'max',
+});
 
 const anySource = fc.oneof(loxLike, printable, anyCharacters);
 
@@ -68,6 +82,22 @@ function offsetOf(source: string, line: number, column: number): number {
 }
 
 describe('scan: properties', () => {
+  it.each([
+    [
+      'Lox fragments',
+      partsOf(FRAGMENTS).map((parts) => parts.length),
+      MOST_FRAGMENTS,
+    ],
+    ['printable text', printable.map((text) => text.length), MOST_PRINTABLE],
+    [
+      'arbitrary characters',
+      anyCharacters.map((text) => [...text].length),
+      MOST_CHARACTERS,
+    ],
+  ])('generates %s close to the declared size', (_, sizes, most) => {
+    expect(Math.max(...fc.sample(sizes, 1000))).toBeGreaterThan(most - 5);
+  });
+
   it('never fails and always gives one EOF', () => {
     fc.assert(
       fc.property(anySource, (source) => {
@@ -191,9 +221,7 @@ describe('scan: properties', () => {
     const validFragments = FRAGMENTS.filter(
       (fragment) => !['@', '#', '\u00e9', '"', '// c', '/'].includes(fragment),
     );
-    const valid = fc
-      .array(fc.constantFrom(...validFragments), { maxLength: 40 })
-      .map((parts) => parts.join(''));
+    const valid = textOf(validFragments);
 
     fc.assert(
       fc.property(valid, (source) => {
