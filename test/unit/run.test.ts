@@ -2,18 +2,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKENDS, printAst, run } from '../../src/run';
 import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 
-describe('run', () => {
+describe.each(BACKENDS)('run on %s', (backend) => {
   it('prints the output of the program and exits with 0', () => {
-    expect(run('print 1 + 2 * 3;')).toEqual({
+    expect(run('print 1 + 2 * 3;', { backend })).toEqual({
       output: ['7'],
       errors: [],
       exitCode: 0,
     });
-    expect(run('')).toEqual({ output: [], errors: [], exitCode: 0 });
+    expect(run('', { backend })).toEqual({
+      output: [],
+      errors: [],
+      exitCode: 0,
+    });
   });
 
   it('reports a syntax error and exits with 65', () => {
-    expect(run('print 1 +;')).toEqual({
+    expect(run('print 1 +;', { backend })).toEqual({
       output: [],
       errors: ["[line 1] Error at ';': Expect expression."],
       exitCode: 65,
@@ -21,14 +25,14 @@ describe('run', () => {
   });
 
   it('lists scanner errors before parser errors', () => {
-    expect(run('print @;').errors).toEqual([
+    expect(run('print @;', { backend }).errors).toEqual([
       '[line 1] Error: Unexpected character.',
       "[line 1] Error at ';': Expect expression.",
     ]);
   });
 
   it('reports a static error and exits with 65', () => {
-    expect(run('return 1;')).toEqual({
+    expect(run('return 1;', { backend })).toEqual({
       output: [],
       errors: ["[line 1] Error at 'return': Can't return from top-level code."],
       exitCode: 65,
@@ -36,34 +40,34 @@ describe('run', () => {
   });
 
   it('does not run anything when there is a static error', () => {
-    const result = run('print 1;\nreturn 2;');
+    const result = run('print 1;\nreturn 2;', { backend });
 
     expect(result.output).toEqual([]);
     expect(result.exitCode).toBe(65);
   });
 
   it('lists every static error', () => {
-    expect(run('{ var a; var a; }\nreturn 1;').errors).toEqual([
+    expect(run('{ var a; var a; }\nreturn 1;', { backend }).errors).toEqual([
       "[line 1] Error at 'a': Already a variable with this name in this scope.",
       "[line 2] Error at 'return': Can't return from top-level code.",
     ]);
   });
 
   it('reports only syntax errors when there are both kinds', () => {
-    expect(run('var = 1;\nreturn 2;').errors).toEqual([
+    expect(run('var = 1;\nreturn 2;', { backend }).errors).toEqual([
       "[line 1] Error at '=': Expect variable name.",
     ]);
   });
 
   it('does not run anything when there is a compile error', () => {
-    const result = run('print 1;\nprint ;');
+    const result = run('print 1;\nprint ;', { backend });
 
     expect(result.output).toEqual([]);
     expect(result.exitCode).toBe(65);
   });
 
   it('reports a runtime error, exits with 70 and keeps earlier output', () => {
-    expect(run('print 1;\nprint -"a";')).toEqual({
+    expect(run('print 1;\nprint -"a";', { backend })).toEqual({
       output: ['1'],
       errors: ['Operand must be a number.\n[line 2]'],
       exitCode: 70,
@@ -71,14 +75,17 @@ describe('run', () => {
   });
 });
 
-describe('run: output option', () => {
+describe.each(BACKENDS)('run: output option on %s', (backend) => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
   const runWithOutput = (source: string) => {
     const received: string[] = [];
-    const result = run(source, { output: (text) => received.push(text) });
+    const result = run(source, {
+      backend,
+      output: (text) => received.push(text),
+    });
     return { received, result };
   };
 
@@ -94,6 +101,7 @@ describe('run: output option', () => {
     const received: string[] = [];
 
     run('print clock(); print clock();', {
+      backend,
       output: (text) => {
         received.push(text);
         vi.advanceTimersByTime(2000);
@@ -188,12 +196,12 @@ describe('run: invalid call depth limit', () => {
   });
 });
 
-describe('run: call depth', () => {
+describe.each(BACKENDS)('run: call depth on %s', (backend) => {
   const recursion = (depth: number): string =>
     `fun f(n) { if (n > 0) f(n - 1); } f(${depth});`;
 
   it('allows as many nested calls as the limit', () => {
-    expect(run(recursion(2), { maxCallDepth: 3 })).toEqual({
+    expect(run(recursion(2), { backend, maxCallDepth: 3 })).toEqual({
       output: [],
       errors: [],
       exitCode: 0,
@@ -201,7 +209,7 @@ describe('run: call depth', () => {
   });
 
   it('reports Stack overflow one call past the limit', () => {
-    expect(run(recursion(3), { maxCallDepth: 3 })).toEqual({
+    expect(run(recursion(3), { backend, maxCallDepth: 3 })).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 1]'],
       exitCode: 70,
@@ -212,7 +220,7 @@ describe('run: call depth', () => {
     const calls =
       'fun f() { return 1; } for (var i = 0; i < 9; i = i + 1) f();';
 
-    expect(run(calls, { maxCallDepth: 2 })).toEqual({
+    expect(run(calls, { backend, maxCallDepth: 2 })).toEqual({
       output: [],
       errors: [],
       exitCode: 0,
@@ -220,7 +228,7 @@ describe('run: call depth', () => {
   });
 
   it('stops endless recursion with the default limit', () => {
-    expect(run('fun f() {\n  f();\n}\nf();')).toEqual({
+    expect(run('fun f() {\n  f();\n}\nf();', { backend })).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 2]'],
       exitCode: 70,
@@ -228,13 +236,13 @@ describe('run: call depth', () => {
   });
 
   it('stops a class whose init creates the class again', () => {
-    expect(run('class Mirror {\n  init() { Mirror(); }\n}\nMirror();')).toEqual(
-      {
-        output: [],
-        errors: ['Stack overflow.\n[line 2]'],
-        exitCode: 70,
-      },
-    );
+    expect(
+      run('class Mirror {\n  init() { Mirror(); }\n}\nMirror();', { backend }),
+    ).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 2]'],
+      exitCode: 70,
+    });
   });
 
   const PATHS: [string, (n: number) => string][] = [
@@ -261,7 +269,7 @@ describe('run: call depth', () => {
   ];
 
   it.each(PATHS)('allows %s nested up to the limit', (_, program) => {
-    expect(run(program(2), { maxCallDepth: 3 })).toEqual({
+    expect(run(program(2), { backend, maxCallDepth: 3 })).toEqual({
       output: [],
       errors: [],
       exitCode: 0,
@@ -269,7 +277,7 @@ describe('run: call depth', () => {
   });
 
   it.each(PATHS)('limits the depth of %s', (_, program) => {
-    expect(run(program(3), { maxCallDepth: 3 })).toEqual({
+    expect(run(program(3), { backend, maxCallDepth: 3 })).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 1]'],
       exitCode: 70,
@@ -288,7 +296,7 @@ describe('run: call depth', () => {
       'Box instance',
     ],
   ])('does not count %s as a nested call', (_, source, printed) => {
-    expect(run(source, { maxCallDepth: 1 })).toEqual({
+    expect(run(source, { backend, maxCallDepth: 1 })).toEqual({
       output: [printed],
       errors: [],
       exitCode: 0,
@@ -296,12 +304,12 @@ describe('run: call depth', () => {
   });
 });
 
-describe('run: edge cases', () => {
+describe.each(BACKENDS)('run: edge cases on %s', (backend) => {
   const sum = (n: number): string =>
     `fun sum(n) {\n  if (n == 0) return 0;\n  return n + sum(n - 1);\n}\nprint sum(${n});`;
 
   it('allows 200 nested calls by default', () => {
-    expect(run(sum(199))).toEqual({
+    expect(run(sum(199), { backend })).toEqual({
       output: ['19900'],
       errors: [],
       exitCode: 0,
@@ -309,7 +317,7 @@ describe('run: edge cases', () => {
   });
 
   it('reports Stack overflow at the 201st nested call by default', () => {
-    expect(run(sum(200))).toEqual({
+    expect(run(sum(200), { backend })).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 3]'],
       exitCode: 70,
@@ -318,6 +326,11 @@ describe('run: edge cases', () => {
 });
 
 describe('run: limits of the JavaScript engine', () => {
+  const deepBody = (): string => {
+    const body = `${'{'.repeat(90)} if (n > 0) f(n - 1); ${'}'.repeat(90)}`;
+    return `fun f(n) { ${body} } f(199); print "unreachable";`;
+  };
+
   it('reports an overflow of the JavaScript stack as Stack overflow', () => {
     expect(
       run('fun f(n) {\n  if (n > 0) f(n - 1);\n}\nf(1000000);', {
@@ -344,18 +357,28 @@ describe('run: limits of the JavaScript engine', () => {
   });
 
   it('reports Stack overflow for a deep body before the call limit', () => {
-    const body = `${'{'.repeat(90)} if (n > 0) f(n - 1); ${'}'.repeat(90)}`;
-
-    expect(run(`fun f(n) { ${body} } f(199); print "unreachable";`)).toEqual({
+    expect(run(deepBody())).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 1]'],
       exitCode: 70,
     });
   });
 
+  it('runs such a body on the VM, which does not recurse', () => {
+    expect(run(deepBody(), { backend: 'vm' })).toEqual({
+      output: ['unreachable'],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+});
+
+describe.each(BACKENDS)('run: strings that are too long on %s', (backend) => {
   it('reports a string that is too long', () => {
     expect(
-      run('print "start";\nvar s = "ab";\nwhile (true) s = s + s;'),
+      run('print "start";\nvar s = "ab";\nwhile (true) s = s + s;', {
+        backend,
+      }),
     ).toEqual({
       output: ['start'],
       errors: ['String is too long.\n[line 3]'],
@@ -367,6 +390,9 @@ describe('run: limits of the JavaScript engine', () => {
     expect(
       run(
         'fun grow() {\n  var s = "ab";\n  while (true) s = s + s;\n}\ngrow();',
+        {
+          backend,
+        },
       ),
     ).toEqual({
       output: [],
