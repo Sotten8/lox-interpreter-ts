@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BACKENDS } from '../../src/run';
 import { SKIPPED, skipReason } from './skip';
 
 describe('skipReason', () => {
@@ -23,9 +24,23 @@ describe('skipReason', () => {
     expect(skipReason('other/block/a.lox', entries)).toBeUndefined();
   });
 
-  it('gives a reason for every entry of the real list', () => {
-    for (const [entry, reason] of SKIPPED) {
+  it.each(BACKENDS)('gives a reason for every entry of the %s list', (name) => {
+    for (const [entry, reason] of SKIPPED[name]) {
       expect(reason.trim(), entry).not.toBe('');
     }
+  });
+
+  it('skips nothing on the VM that the tree-walker runs', () => {
+    const onlyOnTheVm = [...SKIPPED.vm.keys()].filter(
+      (entry) => !SKIPPED.tree.has(entry),
+    );
+
+    expect(onlyOnTheVm).toEqual([]);
+  });
+
+  it('runs the limit files on the VM', () => {
+    expect(
+      skipReason('limit/too_many_constants.lox', SKIPPED.vm),
+    ).toBeUndefined();
   });
 });

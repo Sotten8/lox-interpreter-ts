@@ -207,7 +207,8 @@ class Parser {
     const condition = this.expression();
     this.consume('RIGHT_PAREN', "Expect ')' after if condition.");
     const thenBranch = this.innerStatement();
-    return { kind: 'if', condition, thenBranch, elseBranch: null };
+    const thenEnd = this.previous();
+    return { kind: 'if', condition, thenBranch, thenEnd, elseBranch: null };
   }
 
   private whileStatement(): Stmt {
@@ -215,7 +216,8 @@ class Parser {
     const condition = this.expression();
     this.consume('RIGHT_PAREN', "Expect ')' after condition.");
     const body = this.innerStatement();
-    return { kind: 'while', condition, body };
+    const bodyEnd = this.previous();
+    return { kind: 'while', condition, body, bodyEnd };
   }
 
   private forStatement(): Stmt {
@@ -230,7 +232,7 @@ class Parser {
       initializer = this.expressionStatement();
     }
 
-    let condition: Expr = { kind: 'literal', value: true };
+    let condition: Expr = { kind: 'literal', value: true, token: this.peek() };
     if (!this.check('SEMICOLON')) {
       condition = this.expression();
     }
@@ -243,13 +245,14 @@ class Parser {
     this.consume('RIGHT_PAREN', "Expect ')' after for clauses.");
 
     let body = this.innerStatement();
+    const bodyEnd = this.previous();
     if (increment !== null) {
       body = {
         kind: 'block',
         statements: [body, { kind: 'expression', expression: increment }],
       };
     }
-    body = { kind: 'while', condition, body };
+    body = { kind: 'while', condition, body, bodyEnd };
     if (initializer !== null) {
       body = { kind: 'block', statements: [initializer, body] };
     }
@@ -393,16 +396,20 @@ class Parser {
 
   private primary(): Expr {
     if (this.match('FALSE')) {
-      return { kind: 'literal', value: false };
+      const token = this.previous();
+      return { kind: 'literal', value: false, token };
     }
     if (this.match('TRUE')) {
-      return { kind: 'literal', value: true };
+      const token = this.previous();
+      return { kind: 'literal', value: true, token };
     }
     if (this.match('NIL')) {
-      return { kind: 'literal', value: null };
+      const token = this.previous();
+      return { kind: 'literal', value: null, token };
     }
     if (this.match('NUMBER', 'STRING')) {
-      return { kind: 'literal', value: this.previous().literal };
+      const token = this.previous();
+      return { kind: 'literal', value: token.literal, token };
     }
     if (this.match('SUPER')) {
       const keyword = this.previous();

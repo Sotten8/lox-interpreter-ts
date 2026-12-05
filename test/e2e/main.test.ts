@@ -43,8 +43,8 @@ const runMain = (args: string[]) => {
   return { status, stdout, stderr };
 };
 
-const startMain = (source: string) =>
-  spawn(process.execPath, [...mainArguments, scriptWith(source)], {
+const startMain = (source: string, flags: string[] = []) =>
+  spawn(process.execPath, [...mainArguments, ...flags, scriptWith(source)], {
     cwd: projectRoot,
   });
 
@@ -86,7 +86,7 @@ describe('main: exit status and streams', () => {
       expect(runMain([])).toEqual({
         status: 64,
         stdout: '',
-        stderr: 'Usage: lox [--ast] <script>\n',
+        stderr: 'Usage: lox [--ast | --vm] <script>\n',
       });
     },
     TIMEOUT,
@@ -102,6 +102,56 @@ describe('main: exit status and streams', () => {
         stdout: '',
         stderr: `Cannot read file '${path}'.\n`,
       });
+    },
+    TIMEOUT,
+  );
+});
+
+describe('main: --vm', () => {
+  it.each([
+    ['a successful program', 'print "fast";', 0, 'fast\n', ''],
+    [
+      'a runtime error',
+      'print 2;\nprint -"y";',
+      70,
+      '2\n',
+      'Operand must be a number.\n[line 2]\n',
+    ],
+    [
+      'a limit of the bytecode',
+      `print ${Array.from({ length: 300 }, (_, index) => index + 1).join(' + ')};`,
+      65,
+      '',
+      "[line 1] Error at '257': Too many constants in one chunk.\n",
+    ],
+  ])(
+    'reports %s',
+    (_, source, status, stdout, stderr) => {
+      expect(runMain(['--vm', scriptWith(source)])).toEqual({
+        status,
+        stdout,
+        stderr,
+      });
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'keeps writing output while the program runs',
+    async () => {
+      const wanted = 16 * 1024 * 1024;
+      const child = startMain(ENDLESS_OUTPUT, ['--vm']);
+
+      let received = 0;
+      for await (const chunk of child.stdout) {
+        received += (chunk as Buffer).length;
+        if (received >= wanted) {
+          break;
+        }
+      }
+      child.kill();
+
+      expect(received).toBeGreaterThanOrEqual(wanted);
     },
     TIMEOUT,
   );

@@ -35,6 +35,8 @@ import {
   type NativeValue,
 } from '../runtime/values';
 
+export const MAX_STACK_SIZE = 1_000_000;
+
 interface Frame {
   readonly chunk: Chunk;
   readonly ip: number;
@@ -90,17 +92,19 @@ export class VM {
       const offset = ip++;
       const instruction = chunk.code[offset];
       switch (instruction) {
-        case OpCode.Constant:
+        case 0 satisfies OpCode.Constant:
           this.stack.push(this.readConstant(chunk, ip++));
           break;
-        case OpCode.Return: {
+        case 1 satisfies OpCode.Return: {
           const caller = this.frames.pop();
           if (caller === undefined) {
             return;
           }
           const result = this.pop();
           this.closeUpvalues(base);
-          this.stack.length = base;
+          while (this.stack.length > base) {
+            this.stack.pop();
+          }
           this.stack.push(result);
           chunk = caller.chunk;
           ip = caller.ip;
@@ -108,81 +112,81 @@ export class VM {
           upvalues = caller.upvalues;
           break;
         }
-        case OpCode.Nil:
+        case 2 satisfies OpCode.Nil:
           this.stack.push(null);
           break;
-        case OpCode.True:
+        case 3 satisfies OpCode.True:
           this.stack.push(true);
           break;
-        case OpCode.False:
+        case 4 satisfies OpCode.False:
           this.stack.push(false);
           break;
-        case OpCode.Pop:
+        case 5 satisfies OpCode.Pop:
           this.pop();
           break;
-        case OpCode.Equal:
+        case 6 satisfies OpCode.Equal:
           this.stack.push(isEqual(this.pop(), this.pop()));
           break;
-        case OpCode.Greater:
+        case 7 satisfies OpCode.Greater:
           this.binary(greater, chunk.lineAt(offset));
           break;
-        case OpCode.GreaterEqual:
+        case 8 satisfies OpCode.GreaterEqual:
           this.binary(greaterEqual, chunk.lineAt(offset));
           break;
-        case OpCode.Less:
+        case 9 satisfies OpCode.Less:
           this.binary(less, chunk.lineAt(offset));
           break;
-        case OpCode.LessEqual:
+        case 10 satisfies OpCode.LessEqual:
           this.binary(lessEqual, chunk.lineAt(offset));
           break;
-        case OpCode.Add:
+        case 11 satisfies OpCode.Add:
           this.binary(add, chunk.lineAt(offset));
           break;
-        case OpCode.Subtract:
+        case 12 satisfies OpCode.Subtract:
           this.binary(subtract, chunk.lineAt(offset));
           break;
-        case OpCode.Multiply:
+        case 13 satisfies OpCode.Multiply:
           this.binary(multiply, chunk.lineAt(offset));
           break;
-        case OpCode.Divide:
+        case 14 satisfies OpCode.Divide:
           this.binary(divide, chunk.lineAt(offset));
           break;
-        case OpCode.Not:
+        case 15 satisfies OpCode.Not:
           this.stack.push(!isTruthy(this.pop()));
           break;
-        case OpCode.Negate:
+        case 16 satisfies OpCode.Negate:
           this.stack.push(negate(this.pop(), chunk.lineAt(offset)));
           break;
-        case OpCode.Print:
+        case 17 satisfies OpCode.Print:
           this.output(stringify(this.pop()));
           break;
-        case OpCode.DefineGlobal:
+        case 18 satisfies OpCode.DefineGlobal:
           this.globals.set(this.readName(chunk, ip++), this.pop());
           break;
-        case OpCode.GetGlobal:
+        case 19 satisfies OpCode.GetGlobal:
           this.stack.push(
             this.getGlobal(this.readName(chunk, ip++), chunk.lineAt(offset)),
           );
           break;
-        case OpCode.SetGlobal:
+        case 20 satisfies OpCode.SetGlobal:
           this.setGlobal(this.readName(chunk, ip++), chunk.lineAt(offset));
           break;
-        case OpCode.GetLocal:
+        case 21 satisfies OpCode.GetLocal:
           this.stack.push(this.valueAt(this.readSlot(chunk, ip++, base)));
           break;
-        case OpCode.SetLocal:
+        case 22 satisfies OpCode.SetLocal:
           this.stack[this.readSlot(chunk, ip++, base)] = this.peek();
           break;
-        case OpCode.Jump:
+        case 23 satisfies OpCode.Jump:
           ip = this.readTarget(chunk, ip);
           break;
-        case OpCode.JumpIfFalse:
+        case 24 satisfies OpCode.JumpIfFalse:
           ip = isTruthy(this.peek()) ? ip + 1 : this.readTarget(chunk, ip);
           break;
-        case OpCode.JumpIfTrue:
+        case 25 satisfies OpCode.JumpIfTrue:
           ip = isTruthy(this.peek()) ? this.readTarget(chunk, ip) : ip + 1;
           break;
-        case OpCode.Call: {
+        case 26 satisfies OpCode.Call: {
           const argCount = this.readArgCount(chunk, ip++);
           const callee = this.prepareCall(argCount, chunk.lineAt(offset));
           if (callee !== null) {
@@ -194,7 +198,7 @@ export class VM {
           }
           break;
         }
-        case OpCode.Closure: {
+        case 27 satisfies OpCode.Closure: {
           const compiled = this.readFunction(chunk, ip++);
           const captured = compiled.upvalues.map((descriptor) =>
             descriptor.isLocal
@@ -204,40 +208,40 @@ export class VM {
           this.stack.push(new Closure(compiled, captured));
           break;
         }
-        case OpCode.GetUpvalue:
+        case 28 satisfies OpCode.GetUpvalue:
           this.stack.push(
             this.upvalueAt(upvalues, this.readUpvalueIndex(chunk, ip++)).value,
           );
           break;
-        case OpCode.SetUpvalue:
+        case 29 satisfies OpCode.SetUpvalue:
           this.upvalueAt(upvalues, this.readUpvalueIndex(chunk, ip++)).value =
             this.peek();
           break;
-        case OpCode.CloseUpvalue:
+        case 30 satisfies OpCode.CloseUpvalue:
           this.closeUpvalues(this.stack.length - 1);
           this.pop();
           break;
-        case OpCode.Class:
+        case 31 satisfies OpCode.Class:
           this.stack.push(new VmClass(this.readName(chunk, ip++)));
           break;
-        case OpCode.GetProperty:
+        case 32 satisfies OpCode.GetProperty:
           this.getProperty(this.readName(chunk, ip++), chunk.lineAt(offset));
           break;
-        case OpCode.CheckInstance:
+        case 33 satisfies OpCode.CheckInstance:
           if (!(this.peek() instanceof VmInstance)) {
             throw onlyInstancesHaveFields(chunk.lineAt(offset));
           }
           break;
-        case OpCode.SetProperty:
+        case 34 satisfies OpCode.SetProperty:
           this.setProperty(this.readName(chunk, ip++));
           break;
-        case OpCode.Method:
+        case 35 satisfies OpCode.Method:
           this.defineMethod(this.readName(chunk, ip++));
           break;
-        case OpCode.Inherit:
+        case 36 satisfies OpCode.Inherit:
           this.inherit(chunk.lineAt(offset));
           break;
-        case OpCode.GetSuper:
+        case 37 satisfies OpCode.GetSuper:
           this.getSuper(this.readName(chunk, ip++), chunk.lineAt(offset));
           break;
         default:
@@ -269,10 +273,17 @@ export class VM {
       return null;
     }
     const closure = this.fillCalleeSlot(callee, calleeSlot);
-    if (closure !== null && this.frames.length >= this.maxCallDepth) {
+    if (closure !== null && this.isOutOfRoom()) {
       throw stackOverflow(line);
     }
     return closure;
+  }
+
+  private isOutOfRoom(): boolean {
+    return (
+      this.frames.length >= this.maxCallDepth ||
+      this.stack.length > MAX_STACK_SIZE
+    );
   }
 
   private fillCalleeSlot(
@@ -374,11 +385,13 @@ export class VM {
   }
 
   private closeUpvalues(fromSlot: number): void {
-    let last = this.openUpvalues[this.openUpvalues.length - 1];
-    while (last !== undefined && last.slot >= fromSlot) {
+    while (this.openUpvalues.length > 0) {
+      const last = this.openUpvalues[this.openUpvalues.length - 1];
+      if (last === undefined || last.slot < fromSlot) {
+        return;
+      }
       last.close();
       this.openUpvalues.pop();
-      last = this.openUpvalues[this.openUpvalues.length - 1];
     }
   }
 

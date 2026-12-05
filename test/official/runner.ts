@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { run } from '../../src/run';
+import { run, type Backend } from '../../src/run';
 import { findMismatches } from './compare';
 import { parseExpectations } from './expectations';
 
@@ -24,6 +24,7 @@ export function listSuiteFiles(root: string = SUITE_DIRECTORY): string[] {
 export function runSuiteFile(
   path: string,
   root: string = SUITE_DIRECTORY,
+  backend: Backend = 'tree',
 ): FileResult {
   const source = readFileSync(join(root, path), 'utf8');
 
@@ -32,7 +33,7 @@ export function runSuiteFile(
     if (expectations.nonTest) {
       return { path, verdict: 'nontest', mismatches: [] };
     }
-    const mismatches = findMismatches(expectations, run(source));
+    const mismatches = findMismatches(expectations, run(source, { backend }));
     return {
       path,
       verdict: mismatches.length === 0 ? 'passed' : 'failed',

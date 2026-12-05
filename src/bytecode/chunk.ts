@@ -1,5 +1,10 @@
 import type { FunctionValue, LoxValue } from '../runtime/values';
 
+export const MAX_CONSTANTS = 256;
+export const MAX_LOCALS = 256;
+export const MAX_UPVALUES = 256;
+export const MAX_JUMP = 0xffff;
+
 export enum OpCode {
   Constant,
   Return,

@@ -28,10 +28,16 @@ export function cli(
   stderr: Write,
 ): number {
   const astMode = args[0] === '--ast';
-  const [path, ...rest] = astMode ? args.slice(1) : args;
+  const vmMode = args[0] === '--vm';
+  const [path, ...rest] = astMode || vmMode ? args.slice(1) : args;
 
-  if (path === undefined || rest.length > 0) {
-    stderr('Usage: lox [--ast] <script>\n');
+  if (
+    path === undefined ||
+    path === '--ast' ||
+    path === '--vm' ||
+    rest.length > 0
+  ) {
+    stderr('Usage: lox [--ast | --vm] <script>\n');
     return 64;
   }
 
@@ -46,7 +52,7 @@ export function cli(
   const writeLine = (line: string): void => stdout(`${line}\n`);
   const result = astMode
     ? printAst(source)
-    : run(source, { output: writeLine });
+    : run(source, { backend: vmMode ? 'vm' : 'tree', output: writeLine });
   for (const line of result.output) {
     writeLine(line);
   }

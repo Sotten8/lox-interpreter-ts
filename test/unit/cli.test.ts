@@ -72,7 +72,7 @@ describe('cli', () => {
     const usage = {
       code: 64,
       stdout: '',
-      stderr: 'Usage: lox [--ast] <script>\n',
+      stderr: 'Usage: lox [--ast | --vm] <script>\n',
     };
 
     expect(runCli([])).toEqual(usage);
@@ -177,6 +177,80 @@ describe('cli: hasCode', () => {
   });
 });
 
+describe('cli: --vm', () => {
+  const tooManyConstants = `print ${Array.from(
+    { length: 300 },
+    (_, index) => index + 1,
+  ).join(' + ')};`;
+
+  it('prints the output of the script and exits with 0', () => {
+    expect(runCli(['--vm', scriptWith('print 8 / 2;\nprint "up";')])).toEqual({
+      code: 0,
+      stdout: '4\nup\n',
+      stderr: '',
+    });
+  });
+
+  it('prints a runtime error to stderr and exits with 70', () => {
+    expect(runCli(['--vm', scriptWith('print 3;\nprint -"b";')])).toEqual({
+      code: 70,
+      stdout: '3\n',
+      stderr: 'Operand must be a number.\n[line 2]\n',
+    });
+  });
+
+  it('runs the script on the VM, with its limit of constants', () => {
+    expect(runCli(['--vm', scriptWith(tooManyConstants)])).toEqual({
+      code: 65,
+      stdout: '',
+      stderr: "[line 1] Error at '257': Too many constants in one chunk.\n",
+    });
+  });
+
+  it('runs the script on the tree-walker without --vm', () => {
+    expect(runCli([scriptWith(tooManyConstants)])).toEqual({
+      code: 0,
+      stdout: '45150\n',
+      stderr: '',
+    });
+  });
+
+  it('writes each line before the program goes on', () => {
+    vi.useFakeTimers({ now: 0 });
+    const written: string[] = [];
+
+    cli(
+      ['--vm', scriptWith('print clock();\nprint clock();')],
+      (text) => {
+        written.push(text);
+        vi.advanceTimersByTime(4000);
+      },
+      () => {},
+    );
+    vi.useRealTimers();
+
+    expect(written).toEqual(['0\n', '4\n']);
+  });
+
+  const script = (): string => scriptWith('print 1;');
+
+  it.each([
+    ['--vm without a script', () => ['--vm']],
+    ['--vm after the script', () => [script(), '--vm']],
+    ['--ast followed by --vm', () => ['--ast', '--vm', script()]],
+    ['--vm followed by --ast', () => ['--vm', '--ast', script()]],
+    ['--ast and --vm without a script', () => ['--ast', '--vm']],
+    ['--vm and --ast without a script', () => ['--vm', '--ast']],
+    ['--vm and two scripts', () => ['--vm', script(), script()]],
+  ])('prints the usage and exits with 64 for %s', (_, args) => {
+    expect(runCli(args())).toEqual({
+      code: 64,
+      stdout: '',
+      stderr: 'Usage: lox [--ast | --vm] <script>\n',
+    });
+  });
+});
+
 describe('cli: --ast', () => {
   it('prints the syntax tree of every statement and exits with 0', () => {
     expect(
@@ -192,7 +266,7 @@ describe('cli: --ast', () => {
     expect(runCli([scriptWith('print 1;'), '--ast'])).toEqual({
       code: 64,
       stdout: '',
-      stderr: 'Usage: lox [--ast] <script>\n',
+      stderr: 'Usage: lox [--ast | --vm] <script>\n',
     });
   });
 });

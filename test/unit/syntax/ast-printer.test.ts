@@ -8,7 +8,15 @@ describe('ast-printer: string literals', () => {
     ['a carriage return', 'left\rright', '"left\\rright"'],
     ['a backslash', 'in\\out', '"in\\\\out"'],
   ])('escapes %s', (_, value, printed) => {
-    expect(printExpr({ kind: 'literal', value })).toBe(printed);
+    const token = {
+      type: 'STRING',
+      lexeme: '',
+      literal: value,
+      line: 1,
+      column: 1,
+    } as const;
+
+    expect(printExpr({ kind: 'literal', value, token })).toBe(printed);
   });
 });
 

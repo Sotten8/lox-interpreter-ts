@@ -43,6 +43,35 @@ describe('run: selected backend', () => {
   });
 });
 
+describe('run: limits of the bytecode', () => {
+  const sum = Array.from({ length: 300 }, (_, index) => index + 1).join(' + ');
+  const source = `print "first";\nprint ${sum};`;
+
+  it('has no limit of constants on the tree-walker', () => {
+    expect(run(source, { backend: 'tree' })).toEqual({
+      output: ['first', '45150'],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+
+  it('is a compile error on the VM', () => {
+    expect(run(source, { backend: 'vm' })).toEqual({
+      output: [],
+      errors: ["[line 2] Error at '256': Too many constants in one chunk."],
+      exitCode: 65,
+    });
+  });
+
+  it('does not call the output function before a VM compile error', () => {
+    const output = vi.fn();
+
+    run(source, { backend: 'vm', output });
+
+    expect(output).not.toHaveBeenCalled();
+  });
+});
+
 describe.each(BACKENDS)('%s: values and operators', (backend) => {
   it.each([
     ['nil', 'nil'],
@@ -277,7 +306,7 @@ describe.each(BACKENDS)('%s: if', (backend) => {
   });
 
   it('chooses the last branch of a long chain', () => {
-    const chain = 'if (false) 1; else '.repeat(1000);
+    const chain = 'if (false) nil; else '.repeat(1000);
 
     expectOutput(backend, `${chain}print "last";`, ['last']);
   });
@@ -629,6 +658,16 @@ describe.each(BACKENDS)('%s: closures', (backend) => {
       'shares the variable of a for loop between rounds',
       'var f1; var f2; for (var i = 0; i < 2; i = i + 1) { fun g() { return i; } if (i == 0) f1 = g; else f2 = g; } print f1(); print f2();',
       ['2', '2'],
+    ],
+    [
+      'keeps both captured variables after the function returned',
+      'fun make() { var a = "left"; var b = "right"; fun both() { print a; print b; } return both; } make()();',
+      ['left', 'right'],
+    ],
+    [
+      'keeps a local apart from an outer variable with the same number',
+      'fun a() { var p = "p"; var x = "x"; fun b() { var y = "y"; fun c() { return p + x + y; } return c(); } return b(); } print a();',
+      ['pxy'],
     ],
   ])('%s', (_, source, output) => {
     expectOutput(backend, source, output);
