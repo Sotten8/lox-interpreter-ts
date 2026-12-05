@@ -86,7 +86,7 @@ describe('main: exit status and streams', () => {
       expect(runMain([])).toEqual({
         status: 64,
         stdout: '',
-        stderr: 'Usage: lox [--ast] <script>\n',
+        stderr: 'Usage: lox [--ast | --vm] <script>\n',
       });
     },
     TIMEOUT,

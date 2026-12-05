@@ -72,7 +72,7 @@ describe('cli', () => {
     const usage = {
       code: 64,
       stdout: '',
-      stderr: 'Usage: lox [--ast] <script>\n',
+      stderr: 'Usage: lox [--ast | --vm] <script>\n',
     };
 
     expect(runCli([])).toEqual(usage);
@@ -192,7 +192,7 @@ describe('cli: --ast', () => {
     expect(runCli([scriptWith('print 1;'), '--ast'])).toEqual({
       code: 64,
       stdout: '',
-      stderr: 'Usage: lox [--ast] <script>\n',
+      stderr: 'Usage: lox [--ast | --vm] <script>\n',
     });
   });
 });
