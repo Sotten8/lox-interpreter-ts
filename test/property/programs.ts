@@ -2,7 +2,11 @@ import fc from 'fast-check';
 import { recipes } from './recipes';
 import { writeProgram } from './writer';
 
-const statements = fc.array(recipes.stmt, { minLength: 1, maxLength: 8 });
+const statements = fc.array(recipes.stmt, {
+  minLength: 1,
+  maxLength: 8,
+  size: 'max',
+});
 
 export const program: fc.Arbitrary<string> = statements.map((list) =>
   writeProgram(list),

@@ -4,7 +4,7 @@ import { resolve } from '../../src/resolver/resolver';
 import { Interpreter } from '../../src/interpreter/interpreter';
 import { run } from '../../src/run';
 import { stringify } from '../../src/runtime/values';
-import { MAX_TREE_HEIGHT, parse } from '../../src/syntax/parser';
+import { MAX_NESTING, MAX_TREE_HEIGHT, parse } from '../../src/syntax/parser';
 import { scan } from '../../src/syntax/scanner';
 
 const OPERATORS = ['+', '-', '*', '/'] as const;
@@ -17,13 +17,46 @@ const operator = fc.constantFrom<Operator>(...OPERATORS);
 
 const number = fc.integer({ min: 0, max: 20 });
 
-const tree: fc.Arbitrary<Tree> = fc.letrec<{ tree: Tree }>((tie) => ({
+const DEEPEST_OPERAND = 3;
+
+const operand: fc.Arbitrary<Tree> = fc.letrec<{ tree: Tree }>((tie) => ({
   tree: fc.oneof(
-    { depthSize: 'small', withCrossShrink: true },
+    { maxDepth: DEEPEST_OPERAND, withCrossShrink: true },
     number,
     fc.record({ op: operator, left: tie('tree'), right: tie('tree') }),
   ),
 })).tree;
+
+const step = fc.record({ op: operator, operand, onLeft: fc.boolean() });
+
+const tree: fc.Arbitrary<Tree> = fc
+  .tuple(
+    operand,
+    fc.array(step, {
+      minLength: 1,
+      maxLength: MAX_NESTING - DEEPEST_OPERAND,
+      size: 'max',
+    }),
+  )
+  .map(([innermost, steps]) =>
+    steps.reduce<Tree>(
+      (inside, { op, operand: other, onLeft }) =>
+        onLeft
+          ? { op, left: other, right: inside }
+          : { op, left: inside, right: other },
+      innermost,
+    ),
+  );
+
+const depthOf = (node: Tree): number =>
+  typeof node === 'number'
+    ? 0
+    : 1 + Math.max(depthOf(node.left), depthOf(node.right));
+
+const deepestTree = Array.from({ length: MAX_NESTING }).reduce<Tree>(
+  (inside) => ({ op: '-', left: 1, right: inside }),
+  1,
+);
 
 const withParentheses = (node: Tree): string =>
   typeof node === 'number'
@@ -37,7 +70,7 @@ const chain = (constraints: fc.ArrayConstraints): fc.Arbitrary<string> =>
       [String(first), ...rest.map(([op, value]) => `${op} ${value}`)].join(' '),
     );
 
-const flat = chain({ minLength: 1, maxLength: 8 });
+const flat = chain({ minLength: 1, maxLength: 8, size: 'max' });
 
 const MOST_OPERATORS = MAX_TREE_HEIGHT - 2;
 
@@ -92,6 +125,18 @@ describe('interpret: properties', () => {
     );
   });
 
+  it('generates trees close to the nesting limit', () => {
+    const deepest = Math.max(...fc.sample(tree, 1000).map(depthOf));
+
+    expect(deepest).toBeGreaterThan(MAX_NESTING - 10);
+  });
+
+  it('never generates a bare number instead of a tree', () => {
+    const shallowest = Math.min(...fc.sample(tree, 1000).map(depthOf));
+
+    expect(shallowest).toBeGreaterThan(0);
+  });
+
   it('matches JavaScript on fully parenthesized expressions', () => {
     fc.assert(
       fc.property(tree, (node) => {
@@ -101,7 +146,7 @@ describe('interpret: properties', () => {
 
         return actual.length === 1 && actual[0] === expected[0];
       }),
-      { numRuns: 1000 },
+      { numRuns: 1000, examples: [[deepestTree]] },
     );
   });
 });

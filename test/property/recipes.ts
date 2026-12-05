@@ -24,7 +24,7 @@ export const recipes = fc.letrec<{ expr: ExprRecipe; stmt: StmtRecipe }>(
       operands: fc.oneof(
         { depthSize: 'small', withCrossShrink: true },
         fc.constant([]),
-        fc.array(tie('expr'), { minLength: 2, maxLength: 2 }),
+        fc.array(tie('expr'), { minLength: 2, maxLength: 2, size: 'max' }),
       ),
     }),
     stmt: fc.record({
@@ -35,7 +35,7 @@ export const recipes = fc.letrec<{ expr: ExprRecipe; stmt: StmtRecipe }>(
       body: fc.oneof(
         { depthSize: 'small', withCrossShrink: true },
         fc.constant([]),
-        fc.array(tie('stmt'), { minLength: 1, maxLength: 3 }),
+        fc.array(tie('stmt'), { minLength: 1, maxLength: 3, size: 'max' }),
       ),
     }),
   }),
