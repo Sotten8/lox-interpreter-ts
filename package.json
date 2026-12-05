@@ -21,6 +21,7 @@
     "coverage": "vitest run --coverage",
     "mutation": "stryker run",
     "lox": "tsx src/main.ts",
+    "vm": "tsx src/main.ts --vm",
     "ast": "tsx src/main.ts --ast",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
