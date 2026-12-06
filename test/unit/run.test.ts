@@ -1,4 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  EXIT_COMPILE_ERROR,
+  EXIT_NO_INPUT,
+  EXIT_OK,
+  EXIT_RUNTIME_ERROR,
+  EXIT_USAGE,
+} from '../../src/common/exit-codes';
 import { BACKENDS, printAst, run, type RunResult } from '../../src/run';
 import { runText } from '../support/run-text';
 import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
@@ -113,6 +120,18 @@ describe.each(BACKENDS)('run: structured errors on %s', (backend) => {
       exitCode: 70,
     });
     expect(result.errors[0]).not.toBeInstanceOf(Error);
+  });
+});
+
+describe('exit codes', () => {
+  it('have the values of the BSD sysexits', () => {
+    expect([
+      EXIT_OK,
+      EXIT_USAGE,
+      EXIT_COMPILE_ERROR,
+      EXIT_NO_INPUT,
+      EXIT_RUNTIME_ERROR,
+    ]).toEqual([0, 64, 65, 66, 70]);
   });
 });
 

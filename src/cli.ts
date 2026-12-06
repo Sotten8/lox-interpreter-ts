@@ -4,7 +4,10 @@ import {
   type CompileError,
   type RuntimeErrorInfo,
 } from './common/errors';
-import { printAst, run } from './run';
+import { EXIT_NO_INPUT, EXIT_USAGE } from './common/exit-codes';
+import { printAst, run, type ExitCode } from './run';
+
+export type CliExitCode = ExitCode | typeof EXIT_USAGE | typeof EXIT_NO_INPUT;
 
 export type Write = (text: string) => void;
 
@@ -31,7 +34,7 @@ export function cli(
   args: readonly string[],
   stdout: Write,
   stderr: Write,
-): number {
+): CliExitCode {
   const astMode = args[0] === '--ast';
   const vmMode = args[0] === '--vm';
   const [path, ...rest] = astMode || vmMode ? args.slice(1) : args;
@@ -43,7 +46,7 @@ export function cli(
     rest.length > 0
   ) {
     stderr('Usage: lox [--ast | --vm] <script>\n');
-    return 64;
+    return EXIT_USAGE;
   }
 
   let source: string;
@@ -51,7 +54,7 @@ export function cli(
     source = readFileSync(path, 'utf8');
   } catch {
     stderr(`Cannot read file '${path}'.\n`);
-    return 66;
+    return EXIT_NO_INPUT;
   }
 
   const writeLine = (line: string): void => stdout(`${line}\n`);
@@ -71,10 +74,10 @@ export function cli(
 function report(
   result: {
     readonly errors: readonly (CompileError | RuntimeErrorInfo)[];
-    readonly exitCode: number;
+    readonly exitCode: ExitCode;
   },
   stderr: Write,
-): number {
+): ExitCode {
   for (const error of result.errors) {
     stderr(`${formatError(error)}\n`);
   }

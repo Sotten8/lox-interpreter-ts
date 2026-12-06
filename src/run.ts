@@ -3,6 +3,11 @@ import {
   type RuntimeError,
   type RuntimeErrorInfo,
 } from './common/errors';
+import {
+  EXIT_COMPILE_ERROR,
+  EXIT_OK,
+  EXIT_RUNTIME_ERROR,
+} from './common/exit-codes';
 import { compile } from './compiler/compiler';
 import { resolve, type Bindings } from './resolver/resolver';
 import { Interpreter } from './interpreter/interpreter';
@@ -33,18 +38,18 @@ export type RunResult =
        */
       readonly output: readonly string[];
       readonly errors: readonly [];
-      readonly exitCode: 0;
+      readonly exitCode: typeof EXIT_OK;
     }
   | {
       readonly output: readonly [];
       readonly errors: readonly CompileError[];
-      readonly exitCode: 65;
+      readonly exitCode: typeof EXIT_COMPILE_ERROR;
     }
   | {
       /** The entries printed before the error, as for exit code 0. */
       readonly output: readonly string[];
       readonly errors: readonly [RuntimeErrorInfo];
-      readonly exitCode: 70;
+      readonly exitCode: typeof EXIT_RUNTIME_ERROR;
     };
 
 /**
@@ -55,12 +60,12 @@ export type PrintAstResult =
   | {
       readonly trees: readonly string[];
       readonly errors: readonly [];
-      readonly exitCode: 0;
+      readonly exitCode: typeof EXIT_OK;
     }
   | {
       readonly trees: readonly [];
       readonly errors: readonly CompileError[];
-      readonly exitCode: 65;
+      readonly exitCode: typeof EXIT_COMPILE_ERROR;
     };
 
 export interface RunOptions {
@@ -116,10 +121,14 @@ export function printAst(source: string): PrintAstResult {
   const parsed = scanAndParse(source);
 
   if (parsed.errors.length > 0) {
-    return { trees: [], errors: parsed.errors, exitCode: 65 };
+    return { trees: [], errors: parsed.errors, exitCode: EXIT_COMPILE_ERROR };
   }
 
-  return { trees: parsed.statements.map(printStmt), errors: [], exitCode: 0 };
+  return {
+    trees: parsed.statements.map(printStmt),
+    errors: [],
+    exitCode: EXIT_OK,
+  };
 }
 
 export function run(source: string, options: RunOptions = {}): RunResult {
@@ -127,20 +136,28 @@ export function run(source: string, options: RunOptions = {}): RunResult {
   const parsed = scanAndParse(source);
 
   if (parsed.errors.length > 0) {
-    return { output: [], errors: parsed.errors, exitCode: 65 };
+    return { output: [], errors: parsed.errors, exitCode: EXIT_COMPILE_ERROR };
   }
 
   const resolved = resolve(parsed.statements);
 
   if (resolved.errors.length > 0) {
-    return { output: [], errors: resolved.errors, exitCode: 65 };
+    return {
+      output: [],
+      errors: resolved.errors,
+      exitCode: EXIT_COMPILE_ERROR,
+    };
   }
 
   const prepare = BACKEND_PREPARERS[options.backend ?? 'tree'];
   const executable = prepare(parsed.statements, resolved.bindings);
 
   if (executable.errors.length > 0) {
-    return { output: [], errors: executable.errors, exitCode: 65 };
+    return {
+      output: [],
+      errors: executable.errors,
+      exitCode: EXIT_COMPILE_ERROR,
+    };
   }
 
   const output: string[] = [];
@@ -151,8 +168,12 @@ export function run(source: string, options: RunOptions = {}): RunResult {
 
   if (error !== null) {
     const { line, message } = error;
-    return { output, errors: [{ line, message }], exitCode: 70 };
+    return {
+      output,
+      errors: [{ line, message }],
+      exitCode: EXIT_RUNTIME_ERROR,
+    };
   }
 
-  return { output, errors: [], exitCode: 0 };
+  return { output, errors: [], exitCode: EXIT_OK };
 }
