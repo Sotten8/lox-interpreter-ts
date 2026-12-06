@@ -3,6 +3,7 @@ import type { Token } from '../syntax/token';
 export interface CompileError {
   readonly line: number;
   readonly column: number;
+  /** Where the error is, as "at 'x'" or "at end"; empty when it has no place. */
   readonly where: string;
   readonly message: string;
 }
