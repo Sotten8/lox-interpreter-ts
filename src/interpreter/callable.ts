@@ -84,7 +84,13 @@ export class LoxFunction extends LoxCallable {
     return interpreter.withFrame(line, () => {
       const environment = new Environment(this.closure);
       this.declaration.params.forEach((param, index) => {
-        environment.define(param.lexeme, args[index] as LoxValue);
+        const arg = args[index];
+        if (arg === undefined) {
+          throw new Error(
+            `Internal error: no argument for parameter '${param.lexeme}'.`,
+          );
+        }
+        environment.define(param.lexeme, arg);
       });
       let result: LoxValue = null;
       try {

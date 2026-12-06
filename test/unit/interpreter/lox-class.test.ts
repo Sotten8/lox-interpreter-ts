@@ -163,6 +163,24 @@ describe('LoxClass methods', () => {
   });
 });
 
+describe('LoxFunction call', () => {
+  it('runs with exactly as many arguments as parameters', () => {
+    expect(methodNamed('m', 'a, b').call(interpreter, [1, 2], 1)).toBeNull();
+  });
+
+  it('stops when an argument is missing', () => {
+    expect(() => methodNamed('m', 'a, b').call(interpreter, [1], 1)).toThrow(
+      "Internal error: no argument for parameter 'b'.",
+    );
+  });
+
+  it('stops when the first argument is missing', () => {
+    expect(() => methodNamed('m', 'a').call(interpreter, [], 1)).toThrow(
+      "Internal error: no argument for parameter 'a'.",
+    );
+  });
+});
+
 describe('LoxClass init', () => {
   it('takes the arity of init', () => {
     expect(classWith(['init', initializer('a, b')]).arity).toBe(2);
