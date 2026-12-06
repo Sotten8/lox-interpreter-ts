@@ -213,6 +213,7 @@ describe('resolve: a variable in its own initializer', () => {
   it.each([
     ['another variable in an initializer', '{ var a = 1; var b = a; }'],
     ['a function called after its declaration', '{ fun f() {} f(); }'],
+    ['a global variable that reads its own name', 'var a = a;'],
   ])('allows %s', (_, source) => {
     expect(errorsOf(source)).toEqual([]);
   });
