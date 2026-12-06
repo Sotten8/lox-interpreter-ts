@@ -36,23 +36,33 @@ const errorOf = (source: string): string | null => {
 const withInstance = (body: string): string =>
   `class Box {} var box = Box(); ${body}`;
 
-const expectPrinted = (cases: [string, string][]): void => {
-  for (const [source, expected] of cases) {
-    expect(outputOf(`print ${source};`), source).toEqual([expected]);
-  }
+const itPrints = (title: string, cases: [string, string][]): void => {
+  it.each(cases)(`${title}: %s`, (source, expected) => {
+    expect(outputOf(`print ${source};`)).toEqual([expected]);
+  });
+};
+
+const itOutputs = (title: string, cases: [string, string[]][]): void => {
+  it.each(cases)(`${title}: %s`, (source, lines) => {
+    expect(outputOf(source)).toEqual(lines);
+  });
+};
+
+const itErrors = (title: string, cases: [string, string | null][]): void => {
+  it.each(cases)(`${title}: %s`, (source, message) => {
+    expect(errorOf(source)).toBe(message);
+  });
 };
 
 describe('interpret: printing', () => {
-  it('prints every kind of literal', () => {
-    expectPrinted([
-      ['123', '123'],
-      ['123.456', '123.456'],
-      ['-0', '-0'],
-      ['"hi"', 'hi'],
-      ['false', 'false'],
-      ['nil', 'nil'],
-    ]);
-  });
+  itPrints('prints a literal', [
+    ['123', '123'],
+    ['123.456', '123.456'],
+    ['-0', '-0'],
+    ['"hi"', 'hi'],
+    ['false', 'false'],
+    ['nil', 'nil'],
+  ]);
 
   it.each([
     [
@@ -70,151 +80,127 @@ describe('interpret: printing', () => {
 });
 
 describe('interpret: expressions', () => {
-  it('evaluates arithmetic and string concatenation', () => {
-    expectPrinted([
-      ['1 + 2 * 3', '7'],
-      ['10 - 4 - 3', '3'],
-      ['7 / 2 / 2', '1.75'],
-      ['-(3)', '-3'],
-      ['---(3)', '-3'],
-      ['1 / 0', 'Infinity'],
-      ['0 / 0', 'NaN'],
-      ['"a" + "b"', 'ab'],
-    ]);
-  });
+  itPrints('evaluates arithmetic and string concatenation', [
+    ['1 + 2 * 3', '7'],
+    ['10 - 4 - 3', '3'],
+    ['7 / 2 / 2', '1.75'],
+    ['-(3)', '-3'],
+    ['---(3)', '-3'],
+    ['1 / 0', 'Infinity'],
+    ['0 / 0', 'NaN'],
+    ['"a" + "b"', 'ab'],
+  ]);
 
-  it('compares numbers', () => {
-    expectPrinted([
-      ['1 < 2', 'true'],
-      ['2 < 2', 'false'],
-      ['2 <= 2', 'true'],
-      ['3 <= 2', 'false'],
-      ['2 > 1', 'true'],
-      ['2 > 2', 'false'],
-      ['2 >= 2', 'true'],
-      ['1 >= 2', 'false'],
-      ['0 < -0', 'false'],
-    ]);
-  });
+  itPrints('compares numbers', [
+    ['1 < 2', 'true'],
+    ['2 < 2', 'false'],
+    ['2 <= 2', 'true'],
+    ['3 <= 2', 'false'],
+    ['2 > 1', 'true'],
+    ['2 > 2', 'false'],
+    ['2 >= 2', 'true'],
+    ['1 >= 2', 'false'],
+    ['0 < -0', 'false'],
+  ]);
 
-  it('checks values for equality', () => {
-    expectPrinted([
-      ['nil == nil', 'true'],
-      ['"a" == "a"', 'true'],
-      ['1 == 2', 'false'],
-      ['nil == false', 'false'],
-      ['0 == "0"', 'false'],
-      ['0 == -0', 'true'],
-      ['0 / 0 == 0 / 0', 'false'],
-      ['1 != 2', 'true'],
-      ['0 / 0 != 0 / 0', 'true'],
-    ]);
-  });
+  itPrints('checks values for equality', [
+    ['nil == nil', 'true'],
+    ['"a" == "a"', 'true'],
+    ['1 == 2', 'false'],
+    ['nil == false', 'false'],
+    ['0 == "0"', 'false'],
+    ['0 == -0', 'true'],
+    ['0 / 0 == 0 / 0', 'false'],
+    ['1 != 2', 'true'],
+    ['0 / 0 != 0 / 0', 'true'],
+  ]);
 
-  it('turns every value into a boolean with !', () => {
-    expectPrinted([
-      ['!nil', 'true'],
-      ['!false', 'true'],
-      ['!0', 'false'],
-      ['!""', 'false'],
-    ]);
-  });
+  itPrints('turns a value into a boolean with !', [
+    ['!nil', 'true'],
+    ['!false', 'true'],
+    ['!0', 'false'],
+    ['!""', 'false'],
+  ]);
 });
 
 describe('interpret: variables', () => {
-  it('stores values of every kind and gives nil to a bare declaration', () => {
-    expect(outputOf('var a = 1; print a;')).toEqual(['1']);
-    expect(outputOf('var a = "text"; print a;')).toEqual(['text']);
-    expect(outputOf('var a = false; print a;')).toEqual(['false']);
-    expect(outputOf('var a = nil; print a;')).toEqual(['nil']);
-    expect(outputOf('var a; print a;')).toEqual(['nil']);
-    expect(outputOf('var a = 1; var b;')).toEqual([]);
-  });
+  itOutputs('stores a value and gives nil to a bare declaration', [
+    ['var a = 1; print a;', ['1']],
+    ['var a = "text"; print a;', ['text']],
+    ['var a = false; print a;', ['false']],
+    ['var a = nil; print a;', ['nil']],
+    ['var a; print a;', ['nil']],
+    ['var a = 1; var b;', []],
+  ]);
 
-  it('allows a global variable be declared again', () => {
-    expect(outputOf('var a = 1; var a = 2; print a;')).toEqual(['2']);
-    expect(outputOf('var a = 1; var a = a + 1; print a;')).toEqual(['2']);
-    expect(outputOf('var a = 1; var a; print a;')).toEqual(['nil']);
-    expect(outputOf('var a = 1; var b = a + 2; print b * a;')).toEqual(['3']);
-  });
+  itOutputs('allows a global variable be declared again', [
+    ['var a = 1; var a = 2; print a;', ['2']],
+    ['var a = 1; var a = a + 1; print a;', ['2']],
+    ['var a = 1; var a; print a;', ['nil']],
+    ['var a = 1; var b = a + 2; print b * a;', ['3']],
+  ]);
 
-  it('treats names of JavaScript objects as variables', () => {
+  it('treats the name of a JavaScript object as an undefined variable', () => {
     expect(errorOf('print constructor;')).toBe(
       "Undefined variable 'constructor'.\n[line 1]",
     );
+  });
+
+  it('treats the name of a JavaScript object as a variable name', () => {
     expect(outputOf('var toString = 1; print toString;')).toEqual(['1']);
   });
 
-  it('reports an undefined variable with the line of the name', () => {
-    expect(errorOf('print x;')).toBe("Undefined variable 'x'.\n[line 1]");
-    expect(errorOf('var a = 1;\nprint a +\nb;')).toBe(
-      "Undefined variable 'b'.\n[line 3]",
-    );
-    expect(errorOf('var a = a;')).toBe("Undefined variable 'a'.\n[line 1]");
-    expect(errorOf('var a = -"s";')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
-  });
+  itErrors('reports an undefined variable with the line of the name', [
+    ['print x;', "Undefined variable 'x'.\n[line 1]"],
+    ['var a = 1;\nprint a +\nb;', "Undefined variable 'b'.\n[line 3]"],
+    ['var a = a;', "Undefined variable 'a'.\n[line 1]"],
+    ['var a = -"s";', 'Operand must be a number.\n[line 1]'],
+  ]);
 });
 
 describe('interpret: assignment', () => {
-  it('changes a variable and gives back the assigned value', () => {
-    expect(outputOf('var a = 1; a = 2; print a;')).toEqual(['2']);
-    expect(outputOf('var a; print a = 3; print a;')).toEqual(['3', '3']);
-    expect(outputOf('var a = 1; a = a + 1; print a;')).toEqual(['2']);
-    expect(outputOf('var a = 1; a = nil; print a;')).toEqual(['nil']);
-    expect(outputOf('var a; var b; a = b = 4; print a; print b;')).toEqual([
-      '4',
-      '4',
-    ]);
-  });
+  itOutputs('changes a variable and gives back the assigned value', [
+    ['var a = 1; a = 2; print a;', ['2']],
+    ['var a; print a = 3; print a;', ['3', '3']],
+    ['var a = 1; a = a + 1; print a;', ['2']],
+    ['var a = 1; a = nil; print a;', ['nil']],
+    ['var a; var b; a = b = 4; print a; print b;', ['4', '4']],
+  ]);
 
-  it('does not create a variable and evaluates the value first', () => {
-    expect(errorOf('a = 1;')).toBe("Undefined variable 'a'.\n[line 1]");
-    expect(errorOf('var b;\n\nx = 1;')).toBe(
-      "Undefined variable 'x'.\n[line 3]",
-    );
-    expect(errorOf('constructor = 1;')).toBe(
-      "Undefined variable 'constructor'.\n[line 1]",
-    );
-    expect(errorOf('x = y;')).toBe("Undefined variable 'y'.\n[line 1]");
-    expect(errorOf('x = -"s";')).toBe('Operand must be a number.\n[line 1]');
-  });
+  itErrors('does not create a variable and evaluates the value first', [
+    ['a = 1;', "Undefined variable 'a'.\n[line 1]"],
+    ['var b;\n\nx = 1;', "Undefined variable 'x'.\n[line 3]"],
+    ['constructor = 1;', "Undefined variable 'constructor'.\n[line 1]"],
+    ['x = y;', "Undefined variable 'y'.\n[line 1]"],
+    ['x = -"s";', 'Operand must be a number.\n[line 1]'],
+  ]);
 });
 
 describe('interpret: blocks', () => {
-  it('hides block variables from the outside', () => {
-    expect(outputOf('{ print 1; print 2; }')).toEqual(['1', '2']);
-    expect(outputOf('{} {{}}')).toEqual([]);
-    expect(outputOf('{ var a = 1; print a; }')).toEqual(['1']);
-    expect(errorOf('{ var a = 1; }\nprint a;')).toBe(
-      "Undefined variable 'a'.\n[line 2]",
-    );
-    expect(errorOf('{ { var a = 1; } print a; }')).toBe(
-      "Undefined variable 'a'.\n[line 1]",
-    );
-  });
+  itOutputs('runs the statements of a block', [
+    ['{ print 1; print 2; }', ['1', '2']],
+    ['{} {{}}', []],
+    ['{ var a = 1; print a; }', ['1']],
+  ]);
 
-  it('allows an inner variable to shadow an outer one', () => {
-    expect(
-      outputOf(
-        'var a = "global";\n{ var a = "outer"; { var a = "inner"; print a; }\nprint a; }\nprint a;',
-      ),
-    ).toEqual(['inner', 'outer', 'global']);
-    expect(outputOf('var a = 1; { var b = a + 1; print b; } print a;')).toEqual(
-      ['2', '1'],
-    );
-  });
+  itErrors('hides block variables from the outside', [
+    ['{ var a = 1; }\nprint a;', "Undefined variable 'a'.\n[line 2]"],
+    ['{ { var a = 1; } print a; }', "Undefined variable 'a'.\n[line 1]"],
+  ]);
 
-  it('changes an outer variable from inside a block', () => {
-    expect(outputOf('var a = 1; { a = 2; } print a;')).toEqual(['2']);
-    expect(
-      outputOf('var a = 1; { { a = a + 1; } a = a * 10; } print a;'),
-    ).toEqual(['20']);
-    expect(outputOf('var a = 1; { var a = 5; a = 6; } print a;')).toEqual([
-      '1',
-    ]);
-  });
+  itOutputs('allows an inner variable to shadow an outer one', [
+    [
+      'var a = "global";\n{ var a = "outer"; { var a = "inner"; print a; }\nprint a; }\nprint a;',
+      ['inner', 'outer', 'global'],
+    ],
+    ['var a = 1; { var b = a + 1; print b; } print a;', ['2', '1']],
+  ]);
+
+  itOutputs('changes an outer variable from inside a block', [
+    ['var a = 1; { a = 2; } print a;', ['2']],
+    ['var a = 1; { { a = a + 1; } a = a * 10; } print a;', ['20']],
+    ['var a = 1; { var a = 5; a = 6; } print a;', ['1']],
+  ]);
 
   it('leaves the block scope after a runtime error', () => {
     const lines: string[] = [];
@@ -233,151 +219,127 @@ describe('interpret: blocks', () => {
 });
 
 describe('interpret: logical operators', () => {
-  it('returns an operand, not a boolean', () => {
-    expectPrinted([
-      ['nil or "yes"', 'yes'],
-      ['"a" or "b"', 'a'],
-      ['false and 1', 'false'],
-      ['1 and 2', '2'],
-      ['0 or 1', '0'],
-      ['"" and "ok"', 'ok'],
-      ['nil and 1 or 2', '2'],
-      ['1 == 1 and 2 < 3', 'true'],
-    ]);
-  });
+  itPrints('returns an operand, not a boolean', [
+    ['nil or "yes"', 'yes'],
+    ['"a" or "b"', 'a'],
+    ['false and 1', 'false'],
+    ['1 and 2', '2'],
+    ['0 or 1', '0'],
+    ['"" and "ok"', 'ok'],
+    ['nil and 1 or 2', '2'],
+    ['1 == 1 and 2 < 3', 'true'],
+  ]);
 
-  it('skips the right operand when the left one decides', () => {
-    expect(outputOf('var a = 1; false and (a = 2); print a;')).toEqual(['1']);
-    expect(outputOf('var a = 1; true or (a = 2); print a;')).toEqual(['1']);
-    expect(outputOf('var a = 1; nil or (a = 2); print a;')).toEqual(['2']);
-    expect(outputOf('var a = 1; true and (a = 2); print a;')).toEqual(['2']);
-    expect(errorOf('true or -"x";')).toBeNull();
-    expect(errorOf('nil or -"x";')).toBe('Operand must be a number.\n[line 1]');
-    expect(errorOf('-"x" or y;')).toBe('Operand must be a number.\n[line 1]');
-  });
+  itOutputs('evaluates the right operand only when the left one needs it', [
+    ['var a = 1; false and (a = 2); print a;', ['1']],
+    ['var a = 1; true or (a = 2); print a;', ['1']],
+    ['var a = 1; nil or (a = 2); print a;', ['2']],
+    ['var a = 1; true and (a = 2); print a;', ['2']],
+  ]);
+
+  itErrors('reports an error only from an operand that is evaluated', [
+    ['true or -"x";', null],
+    ['nil or -"x";', 'Operand must be a number.\n[line 1]'],
+    ['-"x" or y;', 'Operand must be a number.\n[line 1]'],
+  ]);
 });
 
 describe('interpret: if', () => {
-  it('picks one branch by truthiness', () => {
-    const cases: [string, string[]][] = [
-      ['if (true) print 1;', ['1']],
-      ['if (false) print 1;', []],
-      ['if (false) print 1; else print 2;', ['2']],
-      ['if (nil) print 1; else print 2;', ['2']],
-      ['if (0) print 1; else print 2;', ['1']],
-      ['if ("") print 1; else print 2;', ['1']],
-      ['var n = 0; if (n = n + 1) print n;', ['1']],
-    ];
+  itOutputs('picks one branch by truthiness', [
+    ['if (true) print 1;', ['1']],
+    ['if (false) print 1;', []],
+    ['if (false) print 1; else print 2;', ['2']],
+    ['if (nil) print 1; else print 2;', ['2']],
+    ['if (0) print 1; else print 2;', ['1']],
+    ['if ("") print 1; else print 2;', ['1']],
+    ['var n = 0; if (n = n + 1) print n;', ['1']],
+  ]);
 
-    for (const [source, lines] of cases) {
-      expect(outputOf(source), source).toEqual(lines);
-    }
+  const chain = (n: number): string =>
+    `var a = ${n}; if (a == 1) print "one"; else if (a == 2) print "two"; else print "many";`;
 
-    const chain = (n: number): string =>
-      `var a = ${n}; if (a == 1) print "one"; else if (a == 2) print "two"; else print "many";`;
-
-    expect(outputOf(chain(1))).toEqual(['one']);
-    expect(outputOf(chain(2))).toEqual(['two']);
-    expect(outputOf(chain(3))).toEqual(['many']);
-    expect(outputOf('if (true) if (false) print 1; else print 2;')).toEqual([
-      '2',
-    ]);
-    expect(outputOf('if (false) if (true) print 1; else print 2;')).toEqual([]);
-    expect(errorOf('if (false) print y;')).toBeNull();
-    expect(errorOf('if (true) print 1; else print y;')).toBeNull();
-    expect(errorOf('if (true) print y;')).toBe(
-      "Undefined variable 'y'.\n[line 1]",
-    );
-    expect(errorOf('if (false) print 1; else print y;')).toBe(
-      "Undefined variable 'y'.\n[line 1]",
-    );
-    expect(errorOf('if (-"x") print 1;')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
+  it.each([
+    [1, 'one'],
+    [2, 'two'],
+    [3, 'many'],
+  ])('follows a chain of else if for a = %s', (n, expected) => {
+    expect(outputOf(chain(n))).toEqual([expected]);
   });
+
+  itOutputs('attaches else to the nearest if', [
+    ['if (true) if (false) print 1; else print 2;', ['2']],
+    ['if (false) if (true) print 1; else print 2;', []],
+  ]);
+
+  itErrors('evaluates only the branch that is taken', [
+    ['if (false) print y;', null],
+    ['if (true) print 1; else print y;', null],
+    ['if (true) print y;', "Undefined variable 'y'.\n[line 1]"],
+    ['if (false) print 1; else print y;', "Undefined variable 'y'.\n[line 1]"],
+  ]);
+
+  itErrors('evaluates the condition', [
+    ['if (-"x") print 1;', 'Operand must be a number.\n[line 1]'],
+  ]);
 });
 
 describe('interpret: loops', () => {
-  it('repeats while the condition is true', () => {
-    expect(
-      outputOf('var i = 0; while (i < 3) { print i; i = i + 1; }'),
-    ).toEqual(['0', '1', '2']);
-    expect(outputOf('var i = 0; while (i < 3) i = i + 1; print i;')).toEqual([
-      '3',
-    ]);
-    expect(outputOf('var n = 0; while ((n = n + 1) < 3) print n;')).toEqual([
-      '1',
-      '2',
-    ]);
-    expect(outputOf('while (false) print 1;')).toEqual([]);
-    expect(outputOf('while (nil) print 1;')).toEqual([]);
-    expect(outputOf('var s = "go"; while (s) s = nil; print s;')).toEqual([
-      'nil',
-    ]);
-    expect(errorOf('while (true) -"x";')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
-  });
+  itOutputs('repeats while the condition is true', [
+    ['var i = 0; while (i < 3) { print i; i = i + 1; }', ['0', '1', '2']],
+    ['var i = 0; while (i < 3) i = i + 1; print i;', ['3']],
+    ['var n = 0; while ((n = n + 1) < 3) print n;', ['1', '2']],
+    ['while (false) print 1;', []],
+    ['while (nil) print 1;', []],
+    ['var s = "go"; while (s) s = nil; print s;', ['nil']],
+  ]);
 
-  it('runs for with optional clauses and its own scope', () => {
-    expect(outputOf('for (var i = 0; i < 3; i = i + 1) print i;')).toEqual([
-      '0',
-      '1',
-      '2',
-    ]);
-    expect(outputOf('var i; for (i = 0; i < 2; i = i + 1) print i;')).toEqual([
-      '0',
-      '1',
-    ]);
-    expect(outputOf('var i = 0; for (; i < 2; i = i + 1) print i;')).toEqual([
-      '0',
-      '1',
-    ]);
-    expect(outputOf('for (var i = 0; i < 2;) { print i; i = i + 1; }')).toEqual(
-      ['0', '1'],
-    );
-    expect(outputOf('for (var i = 0; false; i = i + 1) print 1;')).toEqual([]);
-    expect(
-      outputOf(
-        'var n = 0; for (var i = 0; i < 4; i = i + 1) n = n + i; print n;',
-      ),
-    ).toEqual(['6']);
-    expect(errorOf('for (;;) -"x";')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
-    expect(errorOf('for (var i = 0; i < 1; i = i + 1) {} print i;')).toBe(
+  itErrors('evaluates the condition of while', [
+    ['while (true) -"x";', 'Operand must be a number.\n[line 1]'],
+  ]);
+
+  itOutputs('runs for with optional clauses', [
+    ['for (var i = 0; i < 3; i = i + 1) print i;', ['0', '1', '2']],
+    ['var i; for (i = 0; i < 2; i = i + 1) print i;', ['0', '1']],
+    ['var i = 0; for (; i < 2; i = i + 1) print i;', ['0', '1']],
+    ['for (var i = 0; i < 2;) { print i; i = i + 1; }', ['0', '1']],
+    ['for (var i = 0; false; i = i + 1) print 1;', []],
+    ['var n = 0; for (var i = 0; i < 4; i = i + 1) n = n + i; print n;', ['6']],
+  ]);
+
+  itErrors('runs for with its own scope', [
+    ['for (;;) -"x";', 'Operand must be a number.\n[line 1]'],
+    [
+      'for (var i = 0; i < 1; i = i + 1) {} print i;',
       "Undefined variable 'i'.\n[line 1]",
-    );
-    expect(
-      outputOf(
-        'var i = "out"; for (var i = 0; i < 1; i = i + 1) print i; print i;',
-      ),
-    ).toEqual(['0', 'out']);
-  });
+    ],
+  ]);
+
+  itOutputs('lets the variable of for hide an outer one', [
+    [
+      'var i = "out"; for (var i = 0; i < 1; i = i + 1) print i; print i;',
+      ['0', 'out'],
+    ],
+  ]);
 });
 
 describe('interpret: calls', () => {
-  it('rejects a value that is not callable', () => {
-    for (const source of ['true();', 'nil();', '123();', '"text"();']) {
-      expect(errorOf(source), source).toBe(
-        'Can only call functions and classes.\n[line 1]',
-      );
-    }
-    expect(errorOf('"a"(\n1,\n2\n);')).toBe(
-      'Can only call functions and classes.\n[line 4]',
-    );
-  });
+  itErrors('rejects a value that is not callable', [
+    ['true();', 'Can only call functions and classes.\n[line 1]'],
+    ['nil();', 'Can only call functions and classes.\n[line 1]'],
+    ['123();', 'Can only call functions and classes.\n[line 1]'],
+    ['"text"();', 'Can only call functions and classes.\n[line 1]'],
+    ['"a"(\n1,\n2\n);', 'Can only call functions and classes.\n[line 4]'],
+  ]);
 
-  it('evaluates the callee and the arguments before the call error', () => {
-    expect(errorOf('x(y);')).toBe("Undefined variable 'x'.\n[line 1]");
-    expect(errorOf('nil(y);')).toBe("Undefined variable 'y'.\n[line 1]");
-    expect(errorOf('nil(-"s");')).toBe('Operand must be a number.\n[line 1]');
-    expect(errorOf('nil(1, -"s", y);')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
-    expect(errorOf('fun f(a) {} f(1, -"s");')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
+  itErrors('evaluates the callee and the arguments before the call error', [
+    ['x(y);', "Undefined variable 'x'.\n[line 1]"],
+    ['nil(y);', "Undefined variable 'y'.\n[line 1]"],
+    ['nil(-"s");', 'Operand must be a number.\n[line 1]'],
+    ['nil(1, -"s", y);', 'Operand must be a number.\n[line 1]'],
+    ['fun f(a) {} f(1, -"s");', 'Operand must be a number.\n[line 1]'],
+  ]);
+
+  it('evaluates the arguments from left to right', () => {
     expect(
       outputOf(
         'var i = 0; fun f(a, b) { print a; print b; } f(i = i + 1, i = i + 1);',
@@ -387,62 +349,55 @@ describe('interpret: calls', () => {
 });
 
 describe('interpret: functions', () => {
-  it('declares and calls functions', () => {
-    expect(outputOf('fun hello() { print "hi"; } hello(); hello();')).toEqual([
-      'hi',
-      'hi',
-    ]);
-    expect(
-      outputOf('fun add(a, b) { print a + b; } add(1, 2); add("x", "y");'),
-    ).toEqual(['3', 'xy']);
-    expect(outputOf('fun f() {} print f();')).toEqual(['nil']);
+  itOutputs('declares and calls functions', [
+    ['fun hello() { print "hi"; } hello(); hello();', ['hi', 'hi']],
+    ['fun add(a, b) { print a + b; } add(1, 2); add("x", "y");', ['3', 'xy']],
+    ['fun f() {} print f();', ['nil']],
+  ]);
+
+  it('reports an error inside a called function', () => {
     expect(errorOf('fun f() { print nope; } f();')).toBe(
       "Undefined variable 'nope'.\n[line 1]",
     );
   });
 
-  it('runs every call in its own scope inside the declaration scope', () => {
-    expect(
-      outputOf(
-        'fun count(n) { if (n > 0) { print n; count(n - 1); print n; } } count(2);',
-      ),
-    ).toEqual(['2', '1', '1', '2']);
-    expect(
-      outputOf('var a = "global"; fun f(a) { print a; } f("param"); print a;'),
-    ).toEqual(['param', 'global']);
+  itOutputs('runs every call in its own scope inside the declaration scope', [
+    [
+      'fun count(n) { if (n > 0) { print n; count(n - 1); print n; } } count(2);',
+      ['2', '1', '1', '2'],
+    ],
+    [
+      'var a = "global"; fun f(a) { print a; } f("param"); print a;',
+      ['param', 'global'],
+    ],
+    ['fun outer(x) { fun inner() { print x; } inner(); } outer(7);', ['7']],
+    ['var n = 0; fun inc() { n = n + 1; } inc(); inc(); print n;', ['2']],
+  ]);
+
+  it('does not leave a local variable of a function behind', () => {
     expect(errorOf('fun f(a) { var b = a; } f(1); print b;')).toBe(
       "Undefined variable 'b'.\n[line 1]",
     );
-    expect(
-      outputOf('fun outer(x) { fun inner() { print x; } inner(); } outer(7);'),
-    ).toEqual(['7']);
-    expect(
-      outputOf('var n = 0; fun inc() { n = n + 1; } inc(); inc(); print n;'),
-    ).toEqual(['2']);
   });
 
-  it('treats functions as values', () => {
-    expect(outputOf('fun foo() {} print foo; print clock;')).toEqual([
-      '<fn foo>',
-      '<native fn>',
-    ]);
-    expect(
-      outputOf(
-        'fun f() { print "f"; } var g = f; g(); print f == g; print f == clock; print !f;',
-      ),
-    ).toEqual(['f', 'true', 'false', 'false']);
-  });
+  itOutputs('treats functions as values', [
+    ['fun foo() {} print foo; print clock;', ['<fn foo>', '<native fn>']],
+    [
+      'fun f() { print "f"; } var g = f; g(); print f == g; print f == clock; print !f;',
+      ['f', 'true', 'false', 'false'],
+    ],
+  ]);
 
-  it('checks the number of arguments before running the body', () => {
-    expect(errorOf('fun f(a, b) {} f(1);')).toBe(
-      'Expected 2 arguments but got 1.\n[line 1]',
-    );
-    expect(errorOf('fun f(a, b) {} f(1, 2, 3, 4);')).toBe(
+  itErrors('checks the number of arguments before running the body', [
+    ['fun f(a, b) {} f(1);', 'Expected 2 arguments but got 1.\n[line 1]'],
+    [
+      'fun f(a, b) {} f(1, 2, 3, 4);',
       'Expected 2 arguments but got 4.\n[line 1]',
-    );
-    expect(errorOf('fun f(a) {}\nf(\n1,\n2\n);')).toBe(
-      'Expected 1 arguments but got 2.\n[line 5]',
-    );
+    ],
+    ['fun f(a) {}\nf(\n1,\n2\n);', 'Expected 1 arguments but got 2.\n[line 5]'],
+  ]);
+
+  it('does not run the body when the number of arguments is wrong', () => {
     expect(execute('fun f(a) { print "ran"; } f();').lines).toEqual([]);
   });
 
@@ -454,6 +409,9 @@ describe('interpret: functions', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('checks the number of arguments of clock', () => {
     expect(errorOf('clock(1);')).toBe(
       'Expected 0 arguments but got 1.\n[line 1]',
     );
@@ -461,33 +419,36 @@ describe('interpret: functions', () => {
 });
 
 describe('interpret: return', () => {
-  it('returns the value of the expression or nil from the innermost function', () => {
-    expect(outputOf('fun f() { return 1 + 2; } print f();')).toEqual(['3']);
-    expect(outputOf('fun f() { return; } print f();')).toEqual(['nil']);
-    expect(outputOf('fun f() { return "a"; print "b"; } print f();')).toEqual([
-      'a',
-    ]);
-    expect(errorOf('fun f() { return -"s"; } f();')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
-    expect(
-      outputOf(
-        'fun g() { return "g"; } fun f() { g(); return "f"; } print f(); print g();',
-      ),
-    ).toEqual(['f', 'g']);
-    expect(
-      outputOf(
-        'fun fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); } print fib(10);',
-      ),
-    ).toEqual(['55']);
-  });
+  itOutputs('returns the value of the expression or nil', [
+    ['fun f() { return 1 + 2; } print f();', ['3']],
+    ['fun f() { return; } print f();', ['nil']],
+    ['fun f() { return "a"; print "b"; } print f();', ['a']],
+  ]);
 
-  it('leaves nested blocks and loops and restores the scope', () => {
+  itOutputs('returns from the innermost function only', [
+    [
+      'fun g() { return "g"; } fun f() { g(); return "f"; } print f(); print g();',
+      ['f', 'g'],
+    ],
+    [
+      'fun fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); } print fib(10);',
+      ['55'],
+    ],
+  ]);
+
+  itErrors('evaluates the returned expression', [
+    ['fun f() { return -"s"; } f();', 'Operand must be a number.\n[line 1]'],
+  ]);
+
+  it('leaves nested blocks and loops with return', () => {
     expect(
       outputOf(
         'fun f() { for (var i = 0; i < 10; i = i + 1) { if (i == 3) { return i; } } } print f();',
       ),
     ).toEqual(['3']);
+  });
+
+  it('restores the scope after return from a block', () => {
     expect(errorOf('fun f() { { var a = 1; return a; } } f(); print a;')).toBe(
       "Undefined variable 'a'.\n[line 1]",
     );
@@ -1414,49 +1375,44 @@ describe('interpret: binding of variables', () => {
 });
 
 describe('interpret: runtime errors', () => {
-  it('reports operands of the wrong type', () => {
-    for (const source of ['-"s";', '-nil;']) {
-      expect(errorOf(source), source).toBe(
-        'Operand must be a number.\n[line 1]',
-      );
-    }
+  it.each(['-"s";', '-nil;'])(
+    'reports the operand of unary minus that is not a number: %s',
+    (source) => {
+      expect(errorOf(source)).toBe('Operand must be a number.\n[line 1]');
+    },
+  );
 
-    for (const operator of ['-', '*', '/', '<', '<=', '>', '>=']) {
-      const expected = 'Operands must be numbers.\n[line 1]';
+  describe.each(['-', '*', '/', '<', '<=', '>', '>='])(
+    'reports a non-number operand of %s',
+    (operator) => {
+      it.each([`"1" ${operator} 1;`, `1 ${operator} "1";`])('%s', (source) => {
+        expect(errorOf(source)).toBe('Operands must be numbers.\n[line 1]');
+      });
+    },
+  );
 
-      expect(errorOf(`"1" ${operator} 1;`), `"1" ${operator} 1`).toBe(expected);
-      expect(errorOf(`1 ${operator} "1";`), `1 ${operator} "1"`).toBe(expected);
-    }
-
-    for (const source of [
-      '1 + nil;',
-      '"s" + nil;',
-      'true + "s";',
-      '1 + "1";',
-      '"1" + 1;',
-    ]) {
-      expect(errorOf(source), source).toBe(
+  it.each(['1 + nil;', '"s" + nil;', 'true + "s";', '1 + "1";', '"1" + 1;'])(
+    'reports operands of + that are not two numbers or two strings: %s',
+    (source) => {
+      expect(errorOf(source)).toBe(
         'Operands must be two numbers or two strings.\n[line 1]',
       );
-    }
-  });
+    },
+  );
 
-  it('reports the line of the operator', () => {
-    expect(errorOf('1\n+\nnil;')).toBe(
-      'Operands must be two numbers or two strings.\n[line 2]',
-    );
-    expect(errorOf('\n\n-"s";')).toBe('Operand must be a number.\n[line 3]');
-    expect(errorOf('1\n*\n"a";')).toBe('Operands must be numbers.\n[line 2]');
-  });
+  itErrors('reports the line of the operator', [
+    ['1\n+\nnil;', 'Operands must be two numbers or two strings.\n[line 2]'],
+    ['\n\n-"s";', 'Operand must be a number.\n[line 3]'],
+    ['1\n*\n"a";', 'Operands must be numbers.\n[line 2]'],
+  ]);
 
-  it('evaluates operands from left to right before checking types', () => {
-    expect(errorOf('-"a" + (1 + nil);')).toBe(
-      'Operand must be a number.\n[line 1]',
-    );
-    expect(errorOf('"a" - (1 + nil);')).toBe(
+  itErrors('evaluates operands from left to right before checking types', [
+    ['-"a" + (1 + nil);', 'Operand must be a number.\n[line 1]'],
+    [
+      '"a" - (1 + nil);',
       'Operands must be two numbers or two strings.\n[line 1]',
-    );
-  });
+    ],
+  ]);
 
   it('stops at the first error and keeps earlier output', () => {
     const result = execute('print 1;\nprint -"a";\nprint 3;');
@@ -1464,6 +1420,9 @@ describe('interpret: runtime errors', () => {
     expect(result.lines).toEqual(['1']);
     expect(result.error?.line).toBe(2);
     expect(result.error?.message).toBe('Operand must be a number.');
+  });
+
+  it('gives no error for a program without one', () => {
     expect(execute('print 1;').error).toBeNull();
   });
 });
