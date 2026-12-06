@@ -5,7 +5,7 @@ import {
   type RuntimeError,
 } from './common/errors';
 import { compile } from './compiler/compiler';
-import { resolve, type Locals } from './resolver/resolver';
+import { resolve, type Bindings } from './resolver/resolver';
 import { Interpreter } from './interpreter/interpreter';
 import type { Output } from './runtime/output';
 import type { Stmt } from './syntax/ast';
@@ -44,13 +44,13 @@ interface Executable {
   ): RuntimeError | null;
 }
 
-type Prepare = (statements: readonly Stmt[], locals: Locals) => Executable;
+type Prepare = (statements: readonly Stmt[], bindings: Bindings) => Executable;
 
 const BACKEND_PREPARERS: Record<Backend, Prepare> = {
-  tree: (statements, locals) => ({
+  tree: (statements, bindings) => ({
     errors: [],
     execute: (output, maxCallDepth) =>
-      new Interpreter(output, maxCallDepth).interpret(statements, locals),
+      new Interpreter(output, maxCallDepth).interpret(statements, bindings),
   }),
   vm: (statements) => {
     const { chunk, errors } = compile(statements);
@@ -108,7 +108,7 @@ export function run(source: string, options: RunOptions = {}): RunResult {
   }
 
   const prepare = BACKEND_PREPARERS[options.backend ?? 'tree'];
-  const executable = prepare(parsed.statements, resolved.locals);
+  const executable = prepare(parsed.statements, resolved.bindings);
 
   if (executable.errors.length > 0) {
     return compileFailure(executable.errors);

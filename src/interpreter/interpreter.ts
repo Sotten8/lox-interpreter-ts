@@ -12,7 +12,7 @@ import type {
   ThisExpr,
   VariableExpr,
 } from '../syntax/ast';
-import type { Locals } from '../resolver/resolver';
+import type { Binding, Bindings, ResolvedExpr } from '../resolver/resolver';
 import type { Token } from '../syntax/token';
 import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
@@ -55,7 +55,7 @@ export class Interpreter {
   private readonly maxCallDepth: number;
   private readonly globals = new Environment();
   private environment = this.globals;
-  private locals: Locals = new Map();
+  private readonly bindings = new Map<ResolvedExpr, Binding>();
   private callDepth = 0;
 
   constructor(output: Output, maxCallDepth: number = DEFAULT_MAX_CALL_DEPTH) {
@@ -69,8 +69,13 @@ export class Interpreter {
     }
   }
 
-  interpret(statements: readonly Stmt[], locals: Locals): RuntimeError | null {
-    this.locals = locals;
+  interpret(
+    statements: readonly Stmt[],
+    bindings: Bindings,
+  ): RuntimeError | null {
+    for (const [expr, binding] of bindings) {
+      this.bindings.set(expr, binding);
+    }
     try {
       for (const statement of statements) {
         this.execute(statement);
@@ -216,18 +221,11 @@ export class Interpreter {
   }
 
   private evaluateThis(expr: ThisExpr): LoxValue {
-    const distance = this.locals.get(expr);
-    if (distance === undefined) {
-      throw new Error("Resolver bug: 'this' is not resolved.");
-    }
-    return this.environment.getAt(distance, THIS_NAME);
+    return this.environment.getAt(this.distanceOf(expr), THIS_NAME);
   }
 
   private evaluateSuper(expr: SuperExpr): LoxValue {
-    const distance = this.locals.get(expr);
-    if (distance === undefined) {
-      throw new Error("Resolver bug: 'super' is not resolved.");
-    }
+    const distance = this.distanceOf(expr);
     const superclass = this.environment.getAt(distance, SUPER_NAME) as LoxClass;
     const object = this.environment.getAt(
       distance - 1,
@@ -258,21 +256,39 @@ export class Interpreter {
     return value;
   }
 
+  private distanceOf(expr: ThisExpr | SuperExpr): number {
+    const distance = this.bindings.get(expr);
+    if (typeof distance !== 'number') {
+      throw new Error(
+        `Resolver bug: '${expr.keyword.lexeme}' is not resolved.`,
+      );
+    }
+    return distance;
+  }
+
+  private bindingOf(expr: VariableExpr | AssignExpr): Binding {
+    const binding = this.bindings.get(expr);
+    if (binding === undefined) {
+      throw new Error(`Resolver bug: '${expr.name.lexeme}' is not resolved.`);
+    }
+    return binding;
+  }
+
   private lookUpVariable(name: Token, expr: VariableExpr): LoxValue {
-    const distance = this.locals.get(expr);
-    if (distance === undefined) {
+    const binding = this.bindingOf(expr);
+    if (binding === 'global') {
       return this.globals.get(name);
     }
-    return this.environment.getAt(distance, name.lexeme);
+    return this.environment.getAt(binding, name.lexeme);
   }
 
   private evaluateAssign(expr: AssignExpr): LoxValue {
     const value = this.evaluate(expr.value);
-    const distance = this.locals.get(expr);
-    if (distance === undefined) {
+    const binding = this.bindingOf(expr);
+    if (binding === 'global') {
       this.globals.assign(expr.name, value);
     } else {
-      this.environment.assignAt(distance, expr.name.lexeme, value);
+      this.environment.assignAt(binding, expr.name.lexeme, value);
     }
     return value;
   }
