@@ -12,7 +12,12 @@ import type {
   ThisExpr,
   VariableExpr,
 } from '../syntax/ast';
-import type { Binding, Bindings, ResolvedExpr } from '../resolver/resolver';
+import type {
+  Binding,
+  Bindings,
+  ResolvedExpr,
+  ScopeDistance,
+} from '../resolver/resolver';
 import type { Token } from '../syntax/token';
 import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
@@ -227,6 +232,7 @@ export class Interpreter {
   private evaluateSuper(expr: SuperExpr): LoxValue {
     const distance = this.distanceOf(expr);
     const superclass = this.environment.getAt(distance, SUPER_NAME) as LoxClass;
+    // bind() puts 'this' one environment inside the one that holds 'super'
     const object = this.environment.getAt(
       distance - 1,
       THIS_NAME,
@@ -256,7 +262,7 @@ export class Interpreter {
     return value;
   }
 
-  private distanceOf(expr: ThisExpr | SuperExpr): number {
+  private distanceOf(expr: ThisExpr | SuperExpr): ScopeDistance {
     const distance = this.bindings.get(expr);
     if (typeof distance !== 'number') {
       throw new Error(

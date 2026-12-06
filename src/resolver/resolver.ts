@@ -14,7 +14,14 @@ import { assertNever } from '../common/assert-never';
 
 export type ResolvedExpr = VariableExpr | AssignExpr | ThisExpr | SuperExpr;
 
-export type Binding = number | 'global';
+/**
+ * How many scopes up a variable is declared: 0 is the current scope, 1 is the
+ * one around it, and so on. This only works if every scope the resolver opens
+ * matches one Environment that the interpreter creates at the same point.
+ */
+export type ScopeDistance = number;
+
+export type Binding = ScopeDistance | 'global';
 
 export type Bindings = ReadonlyMap<ResolvedExpr, Binding>;
 
@@ -236,9 +243,9 @@ class Resolver {
   }
 
   private resolveLocal(expr: ResolvedExpr, name: string): void {
-    for (let depth = 0; depth < this.scopes.length; depth++) {
-      if (this.scopes.at(-1 - depth)?.has(name)) {
-        this.bindings.set(expr, depth);
+    for (let distance = 0; distance < this.scopes.length; distance++) {
+      if (this.scopes.at(-1 - distance)?.has(name)) {
+        this.bindings.set(expr, distance);
         return;
       }
     }

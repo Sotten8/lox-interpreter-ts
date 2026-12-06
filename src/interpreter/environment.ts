@@ -1,4 +1,5 @@
 import { undefinedVariable } from '../common/errors';
+import type { ScopeDistance } from '../resolver/resolver';
 import type { Token } from '../syntax/token';
 import type { LoxValue } from '../runtime/values';
 
@@ -30,15 +31,15 @@ export class Environment {
     scope.values.set(name.lexeme, value);
   }
 
-  getAt(distance: number, name: string): LoxValue {
+  getAt(distance: ScopeDistance, name: string): LoxValue {
     return this.ancestorWith(distance, name).values.get(name) ?? null;
   }
 
-  assignAt(distance: number, name: string, value: LoxValue): void {
+  assignAt(distance: ScopeDistance, name: string, value: LoxValue): void {
     this.ancestorWith(distance, name).values.set(name, value);
   }
 
-  private ancestorWith(distance: number, name: string): Environment {
+  private ancestorWith(distance: ScopeDistance, name: string): Environment {
     const scope = this.ancestor(distance);
     if (!scope.values.has(name)) {
       throw new Error(
@@ -48,7 +49,7 @@ export class Environment {
     return scope;
   }
 
-  private ancestor(distance: number): Environment {
+  private ancestor(distance: ScopeDistance): Environment {
     let scope: Environment = this;
     for (let step = 0; step < distance; step++) {
       if (scope.enclosing === null) {
