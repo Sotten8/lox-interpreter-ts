@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { RuntimeError } from '../../../src/common/errors';
 import type { FunctionStmt } from '../../../src/syntax/ast';
 import type { Token } from '../../../src/syntax/token';
@@ -47,7 +47,8 @@ describe('LoxClass', () => {
 
   it('creates an instance that refers to this class', () => {
     const loxClass = new LoxClass('Box');
-    const instance = loxClass.call(interpreter, [], 1) as LoxInstance;
+    const instance = loxClass.call(interpreter, [], 1);
+    assert.instanceOf(instance, LoxInstance);
 
     expect(instance.loxClass).toBe(loxClass);
   });
@@ -192,14 +193,16 @@ describe('LoxClass init', () => {
 
   it('creates an instance of the class when it has init', () => {
     const loxClass = classWith(['init', initializer()]);
-    const instance = loxClass.call(interpreter, [], 1) as LoxInstance;
+    const instance = loxClass.call(interpreter, [], 1);
+    assert.instanceOf(instance, LoxInstance);
 
     expect(instance.loxClass).toBe(loxClass);
   });
 
   it('returns the instance from a direct call of init', () => {
     const instance = new LoxInstance(classWith(['init', initializer()]));
-    const bound = instance.get(identifier('init')) as LoxFunction;
+    const bound = instance.get(identifier('init'));
+    assert.instanceOf(bound, LoxFunction);
 
     expect(bound.call(interpreter, [], 1)).toBe(instance);
   });
@@ -254,7 +257,8 @@ describe('LoxClass inheritance', () => {
 
   it('creates an instance of the subclass with an inherited init', () => {
     const sub = subclassOf(classWith(['init', initializer()]));
-    const instance = sub.call(interpreter, [], 1) as LoxInstance;
+    const instance = sub.call(interpreter, [], 1);
+    assert.instanceOf(instance, LoxInstance);
 
     expect(instance.loxClass).toBe(sub);
   });
@@ -288,7 +292,8 @@ describe('LoxInstance methods', () => {
     const instance = new LoxInstance(
       classWith(['m', methodNamed('m', 'a, b')]),
     );
-    const bound = instance.get(identifier('m')) as LoxFunction;
+    const bound = instance.get(identifier('m'));
+    assert.instanceOf(bound, LoxFunction);
 
     expect(bound.arity).toBe(2);
   });
@@ -303,7 +308,8 @@ describe('LoxInstance methods', () => {
 
   it('keeps a method that is not init from returning the instance', () => {
     const instance = new LoxInstance(classWith(['m', methodNamed('m')]));
-    const bound = instance.get(identifier('m')) as LoxFunction;
+    const bound = instance.get(identifier('m'));
+    assert.instanceOf(bound, LoxFunction);
 
     expect(bound.call(interpreter, [], 1)).toBeNull();
   });
