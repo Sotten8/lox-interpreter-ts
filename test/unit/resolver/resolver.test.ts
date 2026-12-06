@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatCompileError } from '../../../src/common/errors';
-import { resolve } from '../../../src/resolver/resolver';
+import { resolve, type Binding } from '../../../src/resolver/resolver';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
 import type { Expr, Stmt } from '../../../src/syntax/ast';
@@ -16,27 +16,43 @@ const TOP_LEVEL_RETURN = "Can't return from top-level code.";
 const THIS_OUTSIDE_CLASS = "Can't use 'this' outside of a class.";
 const INITIALIZER_RETURN = "Can't return a value from an initializer.";
 
-const depthsOf = (source: string): [string, number][] => {
+const bindingsOf = (source: string): [string, Binding][] => {
   const { statements } = parse(scan(source).tokens);
-  return [...resolve(statements).locals].map(([expr, depth]) => [
+  return [...resolve(statements).bindings].map(([expr, binding]) => [
     expr.kind === 'this' || expr.kind === 'super'
       ? expr.keyword.lexeme
       : expr.name.lexeme,
-    depth,
+    binding,
   ]);
 };
 
+const depthsOf = (source: string): [string, Binding][] =>
+  bindingsOf(source).filter(([, binding]) => binding !== 'global');
+
 describe('resolve: globals', () => {
-  it('ignores global variables', () => {
-    expect(depthsOf('var a = 1; print a; a = 2;')).toEqual([]);
+  it('records global variables as global', () => {
+    expect(bindingsOf('var a = 1; print a; a = 2;')).toEqual([
+      ['a', 'global'],
+      ['a', 'global'],
+    ]);
   });
 
-  it('ignores globals inside a function', () => {
-    expect(depthsOf('var a = 1; fun f() { print a; a = 2; }')).toEqual([]);
+  it('records globals inside a function as global', () => {
+    expect(bindingsOf('var a = 1; fun f() { print a; a = 2; }')).toEqual([
+      ['a', 'global'],
+      ['a', 'global'],
+    ]);
   });
 
-  it('ignores an unknown name', () => {
-    expect(depthsOf('{ print x; }')).toEqual([]);
+  it('records an unknown name as global', () => {
+    expect(bindingsOf('{ print x; }')).toEqual([['x', 'global']]);
+  });
+
+  it('tells a local from a global in one expression', () => {
+    expect(bindingsOf('var far; { var near; print near + far; }')).toEqual([
+      ['near', 0],
+      ['far', 'global'],
+    ]);
   });
 });
 

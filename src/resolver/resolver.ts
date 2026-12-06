@@ -12,12 +12,14 @@ import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { compileErrorAt, type CompileError } from '../common/errors';
 import { assertNever } from '../common/assert-never';
 
-type LocalExpr = VariableExpr | AssignExpr | ThisExpr | SuperExpr;
+export type ResolvedExpr = VariableExpr | AssignExpr | ThisExpr | SuperExpr;
 
-export type Locals = ReadonlyMap<LocalExpr, number>;
+export type Binding = number | 'global';
+
+export type Bindings = ReadonlyMap<ResolvedExpr, Binding>;
 
 export interface ResolveResult {
-  readonly locals: Locals;
+  readonly bindings: Bindings;
   readonly errors: readonly CompileError[];
 }
 
@@ -28,11 +30,11 @@ type ClassType = 'none' | 'class' | 'subclass';
 export function resolve(statements: readonly Stmt[]): ResolveResult {
   const resolver = new Resolver();
   resolver.resolveStatements(statements);
-  return { locals: resolver.locals, errors: resolver.errors };
+  return { bindings: resolver.bindings, errors: resolver.errors };
 }
 
 class Resolver {
-  readonly locals = new Map<LocalExpr, number>();
+  readonly bindings = new Map<ResolvedExpr, Binding>();
   readonly errors: CompileError[] = [];
   private readonly scopes: Map<string, boolean>[] = [];
   private currentFunction: FunctionType = 'none';
@@ -233,12 +235,13 @@ class Resolver {
     this.errors.push(compileErrorAt(token, message));
   }
 
-  private resolveLocal(expr: LocalExpr, name: string): void {
+  private resolveLocal(expr: ResolvedExpr, name: string): void {
     for (let depth = 0; depth < this.scopes.length; depth++) {
       if (this.scopes.at(-1 - depth)?.has(name)) {
-        this.locals.set(expr, depth);
+        this.bindings.set(expr, depth);
         return;
       }
     }
+    this.bindings.set(expr, 'global');
   }
 }

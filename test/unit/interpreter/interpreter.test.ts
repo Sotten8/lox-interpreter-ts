@@ -19,7 +19,7 @@ const execute = (source: string): Execution => {
   const { statements } = parse(scan(source).tokens);
   const error = new Interpreter((line) => lines.push(line)).interpret(
     statements,
-    resolve(statements).locals,
+    resolve(statements).bindings,
   );
   return { lines, error };
 };
@@ -219,7 +219,7 @@ describe('interpret: blocks', () => {
     const interpreter = new Interpreter((line) => lines.push(line));
     const run = (source: string): RuntimeError | null => {
       const { statements } = parse(scan(source).tokens);
-      return interpreter.interpret(statements, resolve(statements).locals);
+      return interpreter.interpret(statements, resolve(statements).bindings);
     };
 
     expect(
@@ -534,7 +534,7 @@ describe('interpret: call depth', () => {
     const interpreter = new Interpreter(() => undefined, 3);
     const interpret = (source: string): RuntimeError | null => {
       const { statements } = parse(scan(source).tokens);
-      return interpreter.interpret(statements, resolve(statements).locals);
+      return interpreter.interpret(statements, resolve(statements).bindings);
     };
 
     expect(

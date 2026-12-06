@@ -84,7 +84,7 @@ const loxOutput = (expression: string): string[] => {
   const { statements } = parse(scan(`print ${expression};`).tokens);
   new Interpreter((line) => lines.push(line)).interpret(
     statements,
-    resolve(statements).locals,
+    resolve(statements).bindings,
   );
   return lines;
 };
