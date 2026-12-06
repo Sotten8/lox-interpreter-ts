@@ -17,7 +17,12 @@ export function formatCompileError(error: CompileError): string {
   return `[line ${error.line}] Error${where}: ${error.message}`;
 }
 
-export class RuntimeError extends Error {
+export interface RuntimeErrorInfo {
+  readonly line: number;
+  readonly message: string;
+}
+
+export class RuntimeError extends Error implements RuntimeErrorInfo {
   readonly line: number;
 
   constructor(line: number, message: string) {
@@ -65,6 +70,12 @@ export function superclassMustBeClass(line: number): RuntimeError {
   return new RuntimeError(line, 'Superclass must be a class.');
 }
 
-export function formatRuntimeError(error: RuntimeError): string {
+export function formatRuntimeError(error: RuntimeErrorInfo): string {
   return `${error.message}\n[line ${error.line}]`;
+}
+
+export function formatError(error: CompileError | RuntimeErrorInfo): string {
+  return 'column' in error
+    ? formatCompileError(error)
+    : formatRuntimeError(error);
 }
