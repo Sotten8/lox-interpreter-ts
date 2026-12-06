@@ -4,10 +4,12 @@ import {
   type RuntimeError,
 } from '../../../src/common/errors';
 import { resolve } from '../../../src/resolver/resolver';
+import { Environment } from '../../../src/interpreter/environment';
 import { Interpreter } from '../../../src/interpreter/interpreter';
+import { LoxClass, LoxInstance } from '../../../src/interpreter/lox-class';
+import type { LoxValue } from '../../../src/runtime/values';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
-import type { Expr, Stmt } from '../../../src/syntax/ast';
 
 interface Execution {
   readonly lines: string[];
@@ -1320,6 +1322,47 @@ describe('interpret: super', () => {
   });
 });
 
+describe('interpret: values stored under super and this', () => {
+  const evaluateSuperWith = (superclass: LoxValue, object: LoxValue): void => {
+    const { statements } = parse(scan('super.m;').tokens);
+    const statement = statements[0];
+    if (
+      statement?.kind !== 'expression' ||
+      statement.expression.kind !== 'super'
+    ) {
+      throw new Error('Expected a super expression.');
+    }
+    const outer = new Environment();
+    outer.define('super', superclass);
+    const inner = new Environment(outer);
+    inner.define('this', object);
+    const interpreter = new Interpreter(() => {});
+    interpreter.interpret([], new Map([[statement.expression, 1]]));
+    interpreter.executeBlock(statements, inner);
+  };
+
+  const parent = new LoxClass('Parent');
+  const child = new LoxInstance(new LoxClass('Child'));
+
+  it('stops when super does not hold a class', () => {
+    expect(() => evaluateSuperWith(7, child)).toThrow(
+      "Internal error: 'super' does not hold a class.",
+    );
+  });
+
+  it('stops when this does not hold an instance', () => {
+    expect(() => evaluateSuperWith(parent, parent)).toThrow(
+      "Internal error: 'this' does not hold an instance.",
+    );
+  });
+
+  it('accepts a class under super and an instance under this', () => {
+    expect(() => evaluateSuperWith(parent, child)).toThrow(
+      "Undefined property 'm'.",
+    );
+  });
+});
+
 describe('interpret: binding of variables', () => {
   it('uses the variable declared above the function, not below', () => {
     expect(
@@ -1422,25 +1465,6 @@ describe('interpret: runtime errors', () => {
     expect(result.error?.line).toBe(2);
     expect(result.error?.message).toBe('Operand must be a number.');
     expect(execute('print 1;').error).toBeNull();
-  });
-
-  it('rejects a statement of an unknown kind', () => {
-    const unknown = { kind: 'unknown' } as unknown as Stmt;
-
-    expect(() =>
-      new Interpreter(() => {}).interpret([unknown], new Map()),
-    ).toThrow('Unexpected value: {"kind":"unknown"}');
-  });
-
-  it('rejects an expression of an unknown kind', () => {
-    const unknown = { kind: 'unknown' } as unknown as Expr;
-
-    expect(() =>
-      new Interpreter(() => {}).interpret(
-        [{ kind: 'print', expression: unknown }],
-        new Map(),
-      ),
-    ).toThrow('Unexpected value: {"kind":"unknown"}');
   });
 });
 

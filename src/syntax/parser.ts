@@ -480,10 +480,12 @@ class Parser {
   }
 
   private peek(): Token {
+    // tokens end with EOF, which advance() never passes
     return this.tokens[this.current] as Token;
   }
 
   private previous(): Token {
+    // only called after a token was consumed, so current - 1 exists
     return this.tokens[this.current - 1] as Token;
   }
 

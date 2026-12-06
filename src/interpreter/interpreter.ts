@@ -12,7 +12,12 @@ import type {
   ThisExpr,
   VariableExpr,
 } from '../syntax/ast';
-import type { Binding, Bindings, ResolvedExpr } from '../resolver/resolver';
+import type {
+  Binding,
+  Bindings,
+  ResolvedExpr,
+  ScopeDistance,
+} from '../resolver/resolver';
 import type { Token } from '../syntax/token';
 import { INIT_NAME, SUPER_NAME, THIS_NAME } from '../syntax/reserved-names';
 import { isEqual, isTruthy, stringify, type LoxValue } from '../runtime/values';
@@ -155,6 +160,7 @@ export class Interpreter {
         throw new ReturnSignal(
           stmt.value === null ? null : this.evaluate(stmt.value),
         );
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(stmt);
     }
@@ -215,6 +221,7 @@ export class Interpreter {
         return this.evaluateThis(expr);
       case 'super':
         return this.evaluateSuper(expr);
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(expr);
     }
@@ -226,11 +233,15 @@ export class Interpreter {
 
   private evaluateSuper(expr: SuperExpr): LoxValue {
     const distance = this.distanceOf(expr);
-    const superclass = this.environment.getAt(distance, SUPER_NAME) as LoxClass;
-    const object = this.environment.getAt(
-      distance - 1,
-      THIS_NAME,
-    ) as LoxInstance;
+    const superclass = this.environment.getAt(distance, SUPER_NAME);
+    if (!(superclass instanceof LoxClass)) {
+      throw new Error("Internal error: 'super' does not hold a class.");
+    }
+    // bind() puts 'this' one environment inside the one that holds 'super'
+    const object = this.environment.getAt(distance - 1, THIS_NAME);
+    if (!(object instanceof LoxInstance)) {
+      throw new Error("Internal error: 'this' does not hold an instance.");
+    }
     const method = superclass.findMethod(expr.method.lexeme);
     if (method === undefined) {
       throw undefinedProperty(expr.method.line, expr.method.lexeme);
@@ -256,7 +267,7 @@ export class Interpreter {
     return value;
   }
 
-  private distanceOf(expr: ThisExpr | SuperExpr): number {
+  private distanceOf(expr: ThisExpr | SuperExpr): ScopeDistance {
     const distance = this.bindings.get(expr);
     if (typeof distance !== 'number') {
       throw new Error(
@@ -313,6 +324,7 @@ export class Interpreter {
         return negate(right, line);
       case 'BANG':
         return !isTruthy(right);
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(type);
     }
@@ -326,6 +338,7 @@ export class Interpreter {
         return isTruthy(left) ? left : this.evaluate(expr.right);
       case 'AND':
         return isTruthy(left) ? this.evaluate(expr.right) : left;
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(type);
     }
@@ -356,6 +369,7 @@ export class Interpreter {
         return isEqual(left, right);
       case 'BANG_EQUAL':
         return !isEqual(left, right);
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(type);
     }

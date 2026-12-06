@@ -84,7 +84,13 @@ export class LoxFunction extends LoxCallable {
     return interpreter.withFrame(line, () => {
       const environment = new Environment(this.closure);
       this.declaration.params.forEach((param, index) => {
-        environment.define(param.lexeme, args[index] as LoxValue);
+        const arg = args[index];
+        if (arg === undefined) {
+          throw new Error(
+            `Internal error: no argument for parameter '${param.lexeme}'.`,
+          );
+        }
+        environment.define(param.lexeme, arg);
       });
       let result: LoxValue = null;
       try {
@@ -95,6 +101,7 @@ export class LoxFunction extends LoxCallable {
         }
         result = error.value;
       }
+      // closure is the environment made by bind(), so 'this' is at distance 0
       return this.isInitializer ? this.closure.getAt(0, THIS_NAME) : result;
     });
   }

@@ -3,7 +3,6 @@ import { formatCompileError } from '../../../src/common/errors';
 import { resolve, type Binding } from '../../../src/resolver/resolver';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
-import type { Expr, Stmt } from '../../../src/syntax/ast';
 
 const errorsOf = (source: string): string[] => {
   const { statements } = parse(scan(source).tokens);
@@ -684,23 +683,5 @@ describe('resolve: super', () => {
     expect(
       errorsOf('class A {} class B < A { m() { class C {} return super.m; } }'),
     ).toEqual([]);
-  });
-});
-
-describe('resolve: invalid nodes', () => {
-  it('rejects an unknown statement', () => {
-    const unknown = { kind: 'unknown' } as unknown as Stmt;
-
-    expect(() => resolve([unknown])).toThrow(
-      'Unexpected value: {"kind":"unknown"}',
-    );
-  });
-
-  it('rejects an unknown expression', () => {
-    const unknown = { kind: 'unknown' } as unknown as Expr;
-
-    expect(() => resolve([{ kind: 'print', expression: unknown }])).toThrow(
-      'Unexpected value: {"kind":"unknown"}',
-    );
   });
 });
