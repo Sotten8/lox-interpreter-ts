@@ -39,4 +39,23 @@ describe('run: size of the VM stack', () => {
       exitCode: 70,
     });
   });
+
+  it('lets the stack hold exactly a million cells', () => {
+    const params = 'a, b, c, d, e, f, g, h, i';
+    const args = '1, 2, 3, 4, 5, 6, 7, 8, 9';
+    const source = `
+      var calls = 0;
+      fun down(${params}) {
+        calls = calls + 1;
+        if (calls > 99998) print calls;
+        down(${args});
+      }
+      down(${args});`;
+
+    expect(run(source, { backend: 'vm', maxCallDepth: 2_000_000 })).toEqual({
+      output: ['99999', '100000'],
+      errors: ['Stack overflow.\n[line 6]'],
+      exitCode: 70,
+    });
+  });
 });

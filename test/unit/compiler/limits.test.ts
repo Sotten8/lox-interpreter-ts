@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatCompileError } from '../../../src/common/errors';
 import { compile } from '../../../src/compiler/compiler';
+import type { Expr } from '../../../src/syntax/ast';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
 
@@ -185,6 +186,10 @@ describe('compiler limits: jumps', () => {
     ]);
   });
 
+  it('measures a loop body from the start of the loop, not of the chunk', () => {
+    expect(errorsOf(`${nils(20000)} while (false) {}`)).toEqual([]);
+  });
+
   const shortCircuit = (operator: string, lastArguments: string): string => {
     const inner = `f(${'nil,'.repeat(254)}nil)`;
     return `fun g(f) { false ${operator} f(${`${inner},`.repeat(253)}${lastArguments}); }`;
@@ -198,5 +203,18 @@ describe('compiler limits: jumps', () => {
     expect(errorsOf(shortCircuit(operator, 'nil, !!nil'))).toEqual(
       tooFar(operator),
     );
+  });
+});
+
+describe('compiler: failures that are not limits', () => {
+  it('lets the stack overflow of JavaScript through instead of reporting it', () => {
+    const [statement] = parse(scan('print 1;').tokens).statements;
+    if (statement?.kind !== 'print') throw new Error('expected a print');
+    let expression: Expr = statement.expression;
+    for (let depth = 0; depth < 100_000; depth++) {
+      expression = { kind: 'grouping', expression };
+    }
+
+    expect(() => compile([{ ...statement, expression }])).toThrow(RangeError);
   });
 });
