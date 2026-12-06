@@ -231,12 +231,15 @@ export class Interpreter {
 
   private evaluateSuper(expr: SuperExpr): LoxValue {
     const distance = this.distanceOf(expr);
-    const superclass = this.environment.getAt(distance, SUPER_NAME) as LoxClass;
+    const superclass = this.environment.getAt(distance, SUPER_NAME);
+    if (!(superclass instanceof LoxClass)) {
+      throw new Error("Internal error: 'super' does not hold a class.");
+    }
     // bind() puts 'this' one environment inside the one that holds 'super'
-    const object = this.environment.getAt(
-      distance - 1,
-      THIS_NAME,
-    ) as LoxInstance;
+    const object = this.environment.getAt(distance - 1, THIS_NAME);
+    if (!(object instanceof LoxInstance)) {
+      throw new Error("Internal error: 'this' does not hold an instance.");
+    }
     const method = superclass.findMethod(expr.method.lexeme);
     if (method === undefined) {
       throw undefinedProperty(expr.method.line, expr.method.lexeme);

@@ -4,7 +4,10 @@ import {
   type RuntimeError,
 } from '../../../src/common/errors';
 import { resolve } from '../../../src/resolver/resolver';
+import { Environment } from '../../../src/interpreter/environment';
 import { Interpreter } from '../../../src/interpreter/interpreter';
+import { LoxClass, LoxInstance } from '../../../src/interpreter/lox-class';
+import type { LoxValue } from '../../../src/runtime/values';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
 import type { Expr, Stmt } from '../../../src/syntax/ast';
@@ -1316,6 +1319,47 @@ describe('interpret: super', () => {
   it('fails loudly when super was not resolved', () => {
     expect(() => execute('super.m;')).toThrow(
       "Resolver bug: 'super' is not resolved.",
+    );
+  });
+});
+
+describe('interpret: values stored under super and this', () => {
+  const evaluateSuperWith = (superclass: LoxValue, object: LoxValue): void => {
+    const { statements } = parse(scan('super.m;').tokens);
+    const statement = statements[0];
+    if (
+      statement?.kind !== 'expression' ||
+      statement.expression.kind !== 'super'
+    ) {
+      throw new Error('Expected a super expression.');
+    }
+    const outer = new Environment();
+    outer.define('super', superclass);
+    const inner = new Environment(outer);
+    inner.define('this', object);
+    const interpreter = new Interpreter(() => {});
+    interpreter.interpret([], new Map([[statement.expression, 1]]));
+    interpreter.executeBlock(statements, inner);
+  };
+
+  const parent = new LoxClass('Parent');
+  const child = new LoxInstance(new LoxClass('Child'));
+
+  it('stops when super does not hold a class', () => {
+    expect(() => evaluateSuperWith(7, child)).toThrow(
+      "Internal error: 'super' does not hold a class.",
+    );
+  });
+
+  it('stops when this does not hold an instance', () => {
+    expect(() => evaluateSuperWith(parent, parent)).toThrow(
+      "Internal error: 'this' does not hold an instance.",
+    );
+  });
+
+  it('accepts a class under super and an instance under this', () => {
+    expect(() => evaluateSuperWith(parent, child)).toThrow(
+      "Undefined property 'm'.",
     );
   });
 });
