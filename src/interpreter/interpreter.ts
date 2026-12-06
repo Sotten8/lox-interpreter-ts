@@ -160,6 +160,7 @@ export class Interpreter {
         throw new ReturnSignal(
           stmt.value === null ? null : this.evaluate(stmt.value),
         );
+      // Stryker disable next-line ConditionalExpression: the switch is exhaustive
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(stmt);
@@ -221,6 +222,7 @@ export class Interpreter {
         return this.evaluateThis(expr);
       case 'super':
         return this.evaluateSuper(expr);
+      // Stryker disable next-line ConditionalExpression: the switch is exhaustive
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(expr);
@@ -324,6 +326,7 @@ export class Interpreter {
         return negate(right, line);
       case 'BANG':
         return !isTruthy(right);
+      // Stryker disable next-line ConditionalExpression: the switch is exhaustive
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(type);
@@ -338,6 +341,7 @@ export class Interpreter {
         return isTruthy(left) ? left : this.evaluate(expr.right);
       case 'AND':
         return isTruthy(left) ? this.evaluate(expr.right) : left;
+      // Stryker disable next-line ConditionalExpression: the switch is exhaustive
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(type);
@@ -369,6 +373,7 @@ export class Interpreter {
         return isEqual(left, right);
       case 'BANG_EQUAL':
         return !isEqual(left, right);
+      // Stryker disable next-line ConditionalExpression: the switch is exhaustive
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(type);
