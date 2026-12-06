@@ -1,6 +1,18 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { BACKENDS, printAst, run, type RunResult } from '../../src/run';
+import { assertNever } from '../../src/common/assert-never';
+import {
+  formatError,
+  type CompileError,
+  type RuntimeErrorInfo,
+} from '../../src/common/errors';
+import {
+  BACKENDS,
+  printAst,
+  run,
+  type PrintAstResult,
+  type RunResult,
+} from '../../src/run';
 import { anySource, RECURSIVE_INIT } from './sources';
 
 const TIMEOUT = 60000;
@@ -8,23 +20,28 @@ const MAX_CALL_DEPTH = 20;
 const COMPILE_ERROR = /^\[line \d+\] Error[^]*: [^]+$/;
 const RUNTIME_ERROR = /^[^]+\n\[line \d+\]$/;
 
-const expectKnownShape = (result: RunResult): void => {
+const errorTexts = (result: RunResult | PrintAstResult): string[] => {
+  const errors: readonly (CompileError | RuntimeErrorInfo)[] = result.errors;
+  return errors.map(formatError);
+};
+
+const expectKnownShape = (result: RunResult | PrintAstResult): void => {
+  const printed = 'trees' in result ? result.trees : result.output;
+  const texts = errorTexts(result);
   switch (result.exitCode) {
     case 0:
-      expect(result.errors).toEqual([]);
+      expect(texts).toEqual([]);
       break;
     case 65:
-      expect(result.output).toEqual([]);
-      expect(result.errors).not.toEqual([]);
-      expect(
-        result.errors.filter((error) => !COMPILE_ERROR.test(error)),
-      ).toEqual([]);
+      expect(printed).toEqual([]);
+      expect(texts).not.toEqual([]);
+      expect(texts.filter((error) => !COMPILE_ERROR.test(error))).toEqual([]);
       break;
     case 70:
-      expect(result.errors).toEqual([expect.stringMatching(RUNTIME_ERROR)]);
+      expect(texts).toEqual([expect.stringMatching(RUNTIME_ERROR)]);
       break;
     default:
-      expect.fail(`unknown exit code ${String(result.exitCode)}`);
+      assertNever(result);
   }
 };
 
@@ -105,7 +122,9 @@ describe('generated source texts', () => {
     () => {
       expect(
         shareOf(({ result }) =>
-          result.errors.some((error) => error.endsWith('Too much nesting.')),
+          errorTexts(result).some((error) =>
+            error.endsWith('Too much nesting.'),
+          ),
         ),
       ).toBeGreaterThan(0.05);
     },

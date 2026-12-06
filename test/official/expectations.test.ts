@@ -47,7 +47,7 @@ describe('parseExpectations', () => {
     const result = parseExpectations(source);
 
     expect(result.compileErrors).toEqual([
-      "[3] Error at '+': Expect expression.",
+      "[line 3] Error at '+': Expect expression.",
     ]);
     expect(result.exitCode).toBe(65);
   });
@@ -59,7 +59,7 @@ describe('parseExpectations', () => {
     );
 
     expect(parseExpectations(source).compileErrors).toEqual([
-      "[2] Error at 'false': Expect variable name.",
+      "[line 2] Error at 'false': Expect variable name.",
     ]);
   });
 
@@ -70,7 +70,7 @@ describe('parseExpectations', () => {
     );
 
     expect(parseExpectations(source).compileErrors).toEqual([
-      "[4] Error at ')': Expect expression.",
+      "[line 4] Error at ')': Expect expression.",
     ]);
   });
 
@@ -194,7 +194,7 @@ describe('parseExpectations on the official suite', () => {
     expect(parse('variable/use_false_as_var.lox')).toEqual({
       nonTest: false,
       output: [],
-      compileErrors: ["[2] Error at 'false': Expect variable name."],
+      compileErrors: ["[line 2] Error at 'false': Expect variable name."],
       runtimeError: null,
       exitCode: 65,
     });
@@ -205,8 +205,8 @@ describe('parseExpectations on the official suite', () => {
       nonTest: false,
       output: [],
       compileErrors: [
-        '[3] Error: Unexpected character.',
-        "[3] Error at 'b': Expect ')' after arguments.",
+        '[line 3] Error: Unexpected character.',
+        "[line 3] Error at 'b': Expect ')' after arguments.",
       ],
       runtimeError: null,
       exitCode: 65,

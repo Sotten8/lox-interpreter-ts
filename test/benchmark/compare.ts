@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cpus, release, type } from 'node:os';
 import { join } from 'node:path';
+import { formatError } from '../../src/common/errors';
 import { BACKENDS, run, type Backend } from '../../src/run';
 
 const SUITE = join(import.meta.dirname, '..', 'official', 'suite', 'benchmark');
@@ -37,7 +38,9 @@ function timeHere(program: string, backend: Backend): number {
   const result = run(source, { backend, output: () => {} });
   const elapsed = performance.now() - start;
   if (result.exitCode !== 0) {
-    throw new Error(`${program} on ${backend}: ${result.errors.join('\n')}`);
+    throw new Error(
+      `${program} on ${backend}: ${result.errors.map(formatError).join('\n')}`,
+    );
   }
   return elapsed;
 }

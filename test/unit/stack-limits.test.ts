@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BACKENDS, run } from '../../src/run';
+import { BACKENDS } from '../../src/run';
+import { runText } from '../support/run-text';
 
 describe.each(BACKENDS)('%s: recursion past any real limit', (backend) => {
   it('ends an endless recursion with a Lox error', () => {
-    const result = run('fun f() {\n  f();\n}\nf();', {
+    const result = runText('fun f() {\n  f();\n}\nf();', {
       backend,
       maxCallDepth: Number.MAX_SAFE_INTEGER,
     });
@@ -19,7 +20,7 @@ describe.each(BACKENDS)('%s: recursion past any real limit', (backend) => {
 describe('run: size of the VM stack', () => {
   const locals = Array.from({ length: 200 }, (_, i) => `var v${i};`).join('');
   const descend = (depth: number) =>
-    run(
+    runText(
       `fun down(n) { ${locals} if (n > 0) down(n - 1); }\ndown(${depth}); print "back";`,
       { backend: 'vm', maxCallDepth: 100_000 },
     );
@@ -52,10 +53,12 @@ describe('run: size of the VM stack', () => {
       }
       down(${args});`;
 
-    expect(run(source, { backend: 'vm', maxCallDepth: 2_000_000 })).toEqual({
-      output: ['99999', '100000'],
-      errors: ['Stack overflow.\n[line 6]'],
-      exitCode: 70,
-    });
+    expect(runText(source, { backend: 'vm', maxCallDepth: 2_000_000 })).toEqual(
+      {
+        output: ['99999', '100000'],
+        errors: ['Stack overflow.\n[line 6]'],
+        exitCode: 70,
+      },
+    );
   });
 });

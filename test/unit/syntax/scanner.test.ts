@@ -346,7 +346,7 @@ describe('scan on official tests', () => {
     .filter((path) => path.endsWith('.lox'))
     .sort();
   const scannerErrorPattern =
-    /^\[\d+\] Error: (Unexpected character\.|Unterminated string\.)$/;
+    /^\[line \d+\] Error: (Unexpected character\.|Unterminated string\.)$/;
 
   it('ends every file with one EOF', () => {
     for (const file of files) {
@@ -367,7 +367,7 @@ describe('scan on official tests', () => {
         .compileErrors.filter((error) => scannerErrorPattern.test(error))
         .sort();
       const actual = scan(source)
-        .errors.map((error) => `[${error.line}] Error: ${error.message}`)
+        .errors.map((error) => `[line ${error.line}] Error: ${error.message}`)
         .sort();
 
       expect(actual, file).toEqual(expected);

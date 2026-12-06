@@ -47,7 +47,7 @@ export function parseExpectations(source: string): Expectations {
 
     const errorMatch = COMPILE_ERROR_PATTERN.exec(text);
     if (errorMatch !== null) {
-      compileErrors.push(`[${lineNumber}] ${errorMatch[1] ?? ''}`);
+      compileErrors.push(`[line ${lineNumber}] ${errorMatch[1] ?? ''}`);
       continue;
     }
 
@@ -56,7 +56,7 @@ export function parseExpectations(source: string): Expectations {
       const implementation = errorLineMatch[2];
       if (implementation === undefined || implementation === IMPLEMENTATION) {
         compileErrors.push(
-          `[${errorLineMatch[3] ?? ''}] ${errorLineMatch[4] ?? ''}`,
+          `[line ${errorLineMatch[3] ?? ''}] ${errorLineMatch[4] ?? ''}`,
         );
       }
       continue;

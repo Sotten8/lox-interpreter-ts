@@ -3,6 +3,7 @@ import {
   RuntimeError,
   compileErrorAt,
   formatCompileError,
+  formatError,
   formatRuntimeError,
   notCallable,
   onlyInstancesHaveFields,
@@ -177,5 +178,21 @@ describe('superclassMustBeClass', () => {
 
   it('is a Lox runtime error', () => {
     expect(superclassMustBeClass(1)).toBeInstanceOf(RuntimeError);
+  });
+});
+
+describe('formatError', () => {
+  it('formats a syntax or static error like formatCompileError', () => {
+    const error = { line: 2, column: 4, where: "at 'x'", message: 'Bad.' };
+
+    expect(formatError(error)).toBe("[line 2] Error at 'x': Bad.");
+  });
+
+  it('formats a runtime error like formatRuntimeError', () => {
+    expect(formatError({ line: 5, message: 'Bad.' })).toBe('Bad.\n[line 5]');
+  });
+
+  it('formats the error object of the interpreter too', () => {
+    expect(formatError(new RuntimeError(8, 'Bad.'))).toBe('Bad.\n[line 8]');
   });
 });
