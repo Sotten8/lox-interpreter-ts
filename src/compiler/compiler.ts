@@ -185,6 +185,7 @@ class Compiler {
       case 'class':
         this.classDeclaration(stmt);
         return;
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(stmt);
     }
@@ -394,6 +395,7 @@ class Compiler {
       case 'super':
         this.superMethod(expr);
         return;
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(expr);
     }

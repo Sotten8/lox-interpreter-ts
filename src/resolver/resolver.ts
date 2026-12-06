@@ -131,6 +131,7 @@ class Resolver {
           this.resolveExpression(stmt.value);
         }
         return;
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(stmt);
     }
@@ -195,6 +196,7 @@ class Resolver {
         }
         this.resolveLocal(expr, SUPER_NAME);
         return;
+      /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(expr);
     }
