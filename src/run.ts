@@ -1,8 +1,7 @@
 import {
-  formatCompileError,
-  formatRuntimeError,
   type CompileError,
   type RuntimeError,
+  type RuntimeErrorInfo,
 } from './common/errors';
 import { compile } from './compiler/compiler';
 import { resolve, type Bindings } from './resolver/resolver';
@@ -18,17 +17,51 @@ export const BACKENDS = ['tree', 'vm'] as const;
 
 export type Backend = (typeof BACKENDS)[number];
 
-export type ExitCode = 0 | 65 | 70;
+export type ExitCode = RunResult['exitCode'];
 
-export interface RunResult {
-  /**
-   * One entry per `print`, possibly with line breaks; empty if the caller
-   * passed `RunOptions.output`.
-   */
-  readonly output: readonly string[];
-  readonly errors: readonly string[];
-  readonly exitCode: ExitCode;
-}
+/**
+ * The outcome of a run, one variant per exit code: 0 for success, 65 for a
+ * syntax or static error (nothing runs, so there is no output), 70 for a
+ * runtime error (the output printed before it is kept). Errors are returned as
+ * data; the command-line program formats them.
+ */
+export type RunResult =
+  | {
+      /**
+       * One entry per `print`, possibly with line breaks; empty if the caller
+       * passed `RunOptions.output`.
+       */
+      readonly output: readonly string[];
+      readonly errors: readonly [];
+      readonly exitCode: 0;
+    }
+  | {
+      readonly output: readonly [];
+      readonly errors: readonly CompileError[];
+      readonly exitCode: 65;
+    }
+  | {
+      /** The entries printed before the error, as for exit code 0. */
+      readonly output: readonly string[];
+      readonly errors: readonly [RuntimeErrorInfo];
+      readonly exitCode: 70;
+    };
+
+/**
+ * The result of `printAst`: the printed tree of each statement, or the syntax
+ * errors that stopped the parser.
+ */
+export type PrintAstResult =
+  | {
+      readonly trees: readonly string[];
+      readonly errors: readonly [];
+      readonly exitCode: 0;
+    }
+  | {
+      readonly trees: readonly [];
+      readonly errors: readonly CompileError[];
+      readonly exitCode: 65;
+    };
 
 export interface RunOptions {
   readonly backend?: Backend;
@@ -70,10 +103,6 @@ function checkMaxCallDepth(depth: number | undefined): void {
   }
 }
 
-function compileFailure(errors: readonly CompileError[]): RunResult {
-  return { output: [], errors: errors.map(formatCompileError), exitCode: 65 };
-}
-
 function scanAndParse(source: string): ParseResult {
   const scanned = scan(source);
   const parsed = parse(scanned.tokens);
@@ -83,14 +112,14 @@ function scanAndParse(source: string): ParseResult {
   };
 }
 
-export function printAst(source: string): RunResult {
+export function printAst(source: string): PrintAstResult {
   const parsed = scanAndParse(source);
 
   if (parsed.errors.length > 0) {
-    return compileFailure(parsed.errors);
+    return { trees: [], errors: parsed.errors, exitCode: 65 };
   }
 
-  return { output: parsed.statements.map(printStmt), errors: [], exitCode: 0 };
+  return { trees: parsed.statements.map(printStmt), errors: [], exitCode: 0 };
 }
 
 export function run(source: string, options: RunOptions = {}): RunResult {
@@ -98,20 +127,20 @@ export function run(source: string, options: RunOptions = {}): RunResult {
   const parsed = scanAndParse(source);
 
   if (parsed.errors.length > 0) {
-    return compileFailure(parsed.errors);
+    return { output: [], errors: parsed.errors, exitCode: 65 };
   }
 
   const resolved = resolve(parsed.statements);
 
   if (resolved.errors.length > 0) {
-    return compileFailure(resolved.errors);
+    return { output: [], errors: resolved.errors, exitCode: 65 };
   }
 
   const prepare = BACKEND_PREPARERS[options.backend ?? 'tree'];
   const executable = prepare(parsed.statements, resolved.bindings);
 
   if (executable.errors.length > 0) {
-    return compileFailure(executable.errors);
+    return { output: [], errors: executable.errors, exitCode: 65 };
   }
 
   const output: string[] = [];
@@ -120,10 +149,10 @@ export function run(source: string, options: RunOptions = {}): RunResult {
     options.maxCallDepth,
   );
 
-  const result: RunResult =
-    error !== null
-      ? { output, errors: [formatRuntimeError(error)], exitCode: 70 }
-      : { output, errors: [], exitCode: 0 };
+  if (error !== null) {
+    const { line, message } = error;
+    return { output, errors: [{ line, message }], exitCode: 70 };
+  }
 
-  return result;
+  return { output, errors: [], exitCode: 0 };
 }

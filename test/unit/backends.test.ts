@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Interpreter } from '../../src/interpreter/interpreter';
-import { BACKENDS, run } from '../../src/run';
+import { BACKENDS } from '../../src/run';
+import { runText } from '../support/run-text';
 import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 import { VM } from '../../src/vm/vm';
 import { expectOutput, expectRuntimeError } from '../support/expect-run';
@@ -18,7 +19,7 @@ describe('run: selected backend', () => {
   it('runs on the tree-walker by default', () => {
     const { tree, vm } = spies();
 
-    run('print 1;');
+    runText('print 1;');
 
     expect(tree).toHaveBeenCalledOnce();
     expect(vm).not.toHaveBeenCalled();
@@ -27,7 +28,7 @@ describe('run: selected backend', () => {
   it('runs on the tree-walker when asked', () => {
     const { tree, vm } = spies();
 
-    run('print 1;', { backend: 'tree' });
+    runText('print 1;', { backend: 'tree' });
 
     expect(tree).toHaveBeenCalledOnce();
     expect(vm).not.toHaveBeenCalled();
@@ -36,7 +37,7 @@ describe('run: selected backend', () => {
   it('runs on the VM when asked', () => {
     const { tree, vm } = spies();
 
-    run('print 1;', { backend: 'vm' });
+    runText('print 1;', { backend: 'vm' });
 
     expect(vm).toHaveBeenCalledOnce();
     expect(tree).not.toHaveBeenCalled();
@@ -48,7 +49,7 @@ describe('run: limits of the bytecode', () => {
   const source = `print "first";\nprint ${sum};`;
 
   it('has no limit of constants on the tree-walker', () => {
-    expect(run(source, { backend: 'tree' })).toEqual({
+    expect(runText(source, { backend: 'tree' })).toEqual({
       output: ['first', '45150'],
       errors: [],
       exitCode: 0,
@@ -56,7 +57,7 @@ describe('run: limits of the bytecode', () => {
   });
 
   it('is a compile error on the VM', () => {
-    expect(run(source, { backend: 'vm' })).toEqual({
+    expect(runText(source, { backend: 'vm' })).toEqual({
       output: [],
       errors: ["[line 2] Error at '256': Too many constants in one chunk."],
       exitCode: 65,
@@ -66,7 +67,7 @@ describe('run: limits of the bytecode', () => {
   it('does not call the output function before a VM compile error', () => {
     const output = vi.fn();
 
-    run(source, { backend: 'vm', output });
+    runText(source, { backend: 'vm', output });
 
     expect(output).not.toHaveBeenCalled();
   });
@@ -175,7 +176,7 @@ describe.each(BACKENDS)('%s: statements', (backend) => {
   });
 
   it('runs nothing when the program does not parse', () => {
-    expect(run('print 1;\nprint ;', { backend })).toEqual({
+    expect(runText('print 1;\nprint ;', { backend })).toEqual({
       output: [],
       errors: ["[line 2] Error at ';': Expect expression."],
       exitCode: 65,
@@ -375,7 +376,7 @@ describe.each(BACKENDS)('%s: loops', (backend) => {
     const source =
       'for (var i = 0;; i = i + 1) {\nprint i;\nif (i == 2) -nil;\n}';
 
-    expect(run(source, { backend })).toEqual({
+    expect(runText(source, { backend })).toEqual({
       output: ['0', '1', '2'],
       errors: ['Operand must be a number.\n[line 3]'],
       exitCode: 70,
@@ -770,7 +771,7 @@ describe.each(BACKENDS)('%s: call errors', (backend) => {
   it('keeps the output made before an error in a function', () => {
     const source = 'fun f() { print "before"; return -nil; }\nf();';
 
-    expect(run(source, { backend })).toEqual({
+    expect(runText(source, { backend })).toEqual({
       output: ['before'],
       errors: ['Operand must be a number.\n[line 1]'],
       exitCode: 70,
@@ -849,7 +850,7 @@ describe.each(BACKENDS)('%s: runtime errors', (backend) => {
     ['a binary operator', 'print 1\n+ nil;', 2],
     ['a unary operator', 'print\n-\n"x";', 2],
   ])('reports the line of %s', (_, source, line) => {
-    expect(run(source, { backend }).errors).toEqual([
+    expect(runText(source, { backend }).errors).toEqual([
       expect.stringContaining(`[line ${line}]`),
     ]);
   });
@@ -875,7 +876,7 @@ describe.each(BACKENDS)('%s: runtime errors', (backend) => {
   it('keeps the earlier output and runs nothing after the error', () => {
     const source = 'print "one";\nprint 2 * nil;\nprint "three";';
 
-    expect(run(source, { backend })).toEqual({
+    expect(runText(source, { backend })).toEqual({
       output: ['one'],
       errors: ['Operands must be numbers.\n[line 2]'],
       exitCode: 70,
@@ -1064,7 +1065,7 @@ describe.each(BACKENDS)('%s: fields', (backend) => {
     const source =
       'fun make() { print "value"; return 1; }\nvar n = 4;\nn.size = make();';
 
-    expect(run(source, { backend })).toEqual({
+    expect(runText(source, { backend })).toEqual({
       output: [],
       errors: ['Only instances have fields.\n[line 3]'],
       exitCode: 70,
@@ -1222,7 +1223,7 @@ describe.each(BACKENDS)('%s: methods', (backend) => {
     const source =
       'fun arg() { print "argument"; }\nclass Sum {} Sum().of(arg());';
 
-    expect(run(source, { backend })).toEqual({
+    expect(runText(source, { backend })).toEqual({
       output: [],
       errors: ["Undefined property 'of'.\n[line 2]"],
       exitCode: 70,
@@ -1355,7 +1356,7 @@ describe.each(BACKENDS)('%s: initializers', (backend) => {
 
   it('checks the arguments before it runs', () => {
     expect(
-      run('class Bell { init(a) { print "ran"; } } Bell();', { backend }),
+      runText('class Bell { init(a) { print "ran"; } } Bell();', { backend }),
     ).toMatchObject({ output: [], exitCode: 70 });
   });
 
@@ -1397,7 +1398,7 @@ describe.each(BACKENDS)('%s: depth of method calls', (backend) => {
   ];
 
   it.each(paths)('allows %s nested up to the limit', (_, program) => {
-    expect(run(program(2), { backend, maxCallDepth: 3 })).toEqual({
+    expect(runText(program(2), { backend, maxCallDepth: 3 })).toEqual({
       output: [],
       errors: [],
       exitCode: 0,
@@ -1405,7 +1406,7 @@ describe.each(BACKENDS)('%s: depth of method calls', (backend) => {
   });
 
   it.each(paths)('limits the depth of %s', (_, program) => {
-    expect(run(program(3), { backend, maxCallDepth: 3 })).toEqual({
+    expect(runText(program(3), { backend, maxCallDepth: 3 })).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 1]'],
       exitCode: 70,
@@ -1415,7 +1416,7 @@ describe.each(BACKENDS)('%s: depth of method calls', (backend) => {
   it('counts init as a nested call', () => {
     const source = 'class A { init() {} }\nfun f() { return A(); }\nf();';
 
-    expect(run(source, { backend, maxCallDepth: 1 })).toEqual({
+    expect(runText(source, { backend, maxCallDepth: 1 })).toEqual({
       output: [],
       errors: ['Stack overflow.\n[line 2]'],
       exitCode: 70,
@@ -1425,7 +1426,7 @@ describe.each(BACKENDS)('%s: depth of method calls', (backend) => {
   it('does not count a class without init as a nested call', () => {
     const source = 'class A {} fun f() { return A(); } print f();';
 
-    expect(run(source, { backend, maxCallDepth: 1 })).toEqual({
+    expect(runText(source, { backend, maxCallDepth: 1 })).toEqual({
       output: ['A instance'],
       errors: [],
       exitCode: 0,
@@ -1663,7 +1664,7 @@ describe.each(BACKENDS)('%s: super', (backend) => {
     const source =
       'fun side() { print "arg"; } class A {} class B < A { m() { super.nope(side()); } } B().m();';
 
-    expect(run(source, { backend })).toMatchObject({
+    expect(runText(source, { backend })).toMatchObject({
       output: [],
       errors: ["Undefined property 'nope'.\n[line 1]"],
     });

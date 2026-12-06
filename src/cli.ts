@@ -1,4 +1,9 @@
 import { readFileSync } from 'node:fs';
+import {
+  formatError,
+  type CompileError,
+  type RuntimeErrorInfo,
+} from './common/errors';
 import { printAst, run } from './run';
 
 export type Write = (text: string) => void;
@@ -50,14 +55,28 @@ export function cli(
   }
 
   const writeLine = (line: string): void => stdout(`${line}\n`);
-  const result = astMode
-    ? printAst(source)
-    : run(source, { backend: vmMode ? 'vm' : 'tree', output: writeLine });
-  for (const line of result.output) {
-    writeLine(line);
+  if (astMode) {
+    const result = printAst(source);
+    for (const tree of result.trees) {
+      writeLine(tree);
+    }
+    return report(result, stderr);
   }
+  return report(
+    run(source, { backend: vmMode ? 'vm' : 'tree', output: writeLine }),
+    stderr,
+  );
+}
+
+function report(
+  result: {
+    readonly errors: readonly (CompileError | RuntimeErrorInfo)[];
+    readonly exitCode: number;
+  },
+  stderr: Write,
+): number {
   for (const error of result.errors) {
-    stderr(`${error}\n`);
+    stderr(`${formatError(error)}\n`);
   }
   return result.exitCode;
 }

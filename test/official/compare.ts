@@ -1,7 +1,16 @@
-import type { RunResult } from '../../src/run';
+import {
+  formatError,
+  type CompileError,
+  type RuntimeErrorInfo,
+} from '../../src/common/errors';
+import type { ExitCode } from '../../src/run';
 import type { Expectations } from './expectations';
 
-const COMPILE_ERROR_PATTERN = /^\[line (\d+)\] (Error.*)$/;
+export interface ActualResult {
+  readonly output: readonly string[];
+  readonly errors: readonly (CompileError | RuntimeErrorInfo)[];
+  readonly exitCode: ExitCode;
+}
 
 const MAX_OUTPUT_MISMATCHES = 5;
 
@@ -32,11 +41,6 @@ function outputMismatches(
   ];
 }
 
-function normalizeCompileError(error: string): string {
-  const match = COMPILE_ERROR_PATTERN.exec(error);
-  return match === null ? error : `[${match[1] ?? ''}] ${match[2] ?? ''}`;
-}
-
 function sameItems(left: readonly string[], right: readonly string[]): boolean {
   const sortedLeft = [...left].sort();
   const sortedRight = [...right].sort();
@@ -48,7 +52,7 @@ function sameItems(left: readonly string[], right: readonly string[]): boolean {
 
 export function findMismatches(
   expected: Expectations,
-  actual: RunResult,
+  actual: ActualResult,
 ): string[] {
   const mismatches: string[] = [];
 
@@ -66,10 +70,7 @@ export function findMismatches(
     runtimeError === null
       ? expected.compileErrors
       : [`${runtimeError.message}\n[line ${runtimeError.line}]`];
-  const actualErrors =
-    runtimeError === null
-      ? actual.errors.map(normalizeCompileError)
-      : actual.errors;
+  const actualErrors = actual.errors.map(formatError);
   if (!sameItems(expectedErrors, actualErrors)) {
     mismatches.push(
       `Expected errors ${JSON.stringify(expectedErrors)}, got ${JSON.stringify(actualErrors)}`,

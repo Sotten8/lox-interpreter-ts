@@ -20,7 +20,7 @@ export function expectRuntimeError(
   message: string,
 ): void {
   expect(run(source, { backend })).toMatchObject({
-    errors: [`${message}\n[line ${line}]`],
+    errors: [{ line, message }],
     exitCode: 70,
   });
 }

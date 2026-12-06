@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { run, type RunResult } from '../../src/run';
-import { findMismatches } from './compare';
+import type { CompileError } from '../../src/common/errors';
+import { run } from '../../src/run';
+import { findMismatches, type ActualResult } from './compare';
 import { parseExpectations, type Expectations } from './expectations';
 
 const expectations = (overrides: Partial<Expectations> = {}): Expectations => ({
@@ -12,12 +13,18 @@ const expectations = (overrides: Partial<Expectations> = {}): Expectations => ({
   ...overrides,
 });
 
-const result = (overrides: Partial<RunResult> = {}): RunResult => ({
+const result = (overrides: Partial<ActualResult> = {}): ActualResult => ({
   output: [],
   errors: [],
   exitCode: 0,
   ...overrides,
 });
+
+const syntaxError = (
+  line: number,
+  message: string,
+  where = '',
+): CompileError => ({ line, column: 1, where, message });
 
 const check = (source: string): string[] =>
   findMismatches(parseExpectations(source), run(source));
@@ -132,35 +139,48 @@ describe('findMismatches: output and exit code', () => {
 
 describe('findMismatches: compile errors', () => {
   const unexpected = expectations({
-    compileErrors: ['[1] Error: Unexpected character.'],
+    compileErrors: ['[line 1] Error: Unexpected character.'],
     exitCode: 65,
   });
+  const unexpectedCharacter = syntaxError(1, 'Unexpected character.');
 
-  it('matches errors after turning [line N] into [N]', () => {
+  it('matches errors written as [line N] Error ...', () => {
     expect(
       findMismatches(
         unexpected,
-        result({
-          errors: ['[line 1] Error: Unexpected character.'],
-          exitCode: 65,
-        }),
+        result({ errors: [unexpectedCharacter], exitCode: 65 }),
       ),
     ).toEqual([]);
     expect(
       findMismatches(
-        expectations({ compileErrors: ['[12] Error: a.'], exitCode: 65 }),
-        result({ errors: ['[line 12] Error: a.'], exitCode: 65 }),
+        expectations({ compileErrors: ['[line 12] Error: a.'], exitCode: 65 }),
+        result({ errors: [syntaxError(12, 'a.')], exitCode: 65 }),
+      ),
+    ).toEqual([]);
+  });
+
+  it('matches an error with a place', () => {
+    expect(
+      findMismatches(
+        expectations({
+          compileErrors: ["[line 3] Error at ';': Expect expression."],
+          exitCode: 65,
+        }),
+        result({
+          errors: [syntaxError(3, 'Expect expression.', "at ';'")],
+          exitCode: 65,
+        }),
       ),
     ).toEqual([]);
   });
 
   it('ignores the order of errors', () => {
     const two = expectations({
-      compileErrors: ['[1] Error: a.', '[2] Error: b.'],
+      compileErrors: ['[line 1] Error: a.', '[line 2] Error: b.'],
       exitCode: 65,
     });
     const reversed = expectations({
-      compileErrors: ['[2] Error: b.', '[1] Error: a.'],
+      compileErrors: ['[line 2] Error: b.', '[line 1] Error: a.'],
       exitCode: 65,
     });
 
@@ -168,7 +188,7 @@ describe('findMismatches: compile errors', () => {
       findMismatches(
         two,
         result({
-          errors: ['[line 2] Error: b.', '[line 1] Error: a.'],
+          errors: [syntaxError(2, 'b.'), syntaxError(1, 'a.')],
           exitCode: 65,
         }),
       ),
@@ -177,7 +197,7 @@ describe('findMismatches: compile errors', () => {
       findMismatches(
         reversed,
         result({
-          errors: ['[line 1] Error: a.', '[line 2] Error: b.'],
+          errors: [syntaxError(1, 'a.'), syntaxError(2, 'b.')],
           exitCode: 65,
         }),
       ),
@@ -189,23 +209,23 @@ describe('findMismatches: compile errors', () => {
       findMismatches(
         unexpected,
         result({
-          errors: ['[line 2] Error: Unexpected character.'],
+          errors: [syntaxError(2, 'Unexpected character.')],
           exitCode: 65,
         }),
       ),
     ).toEqual([
-      'Expected errors ["[1] Error: Unexpected character."], got ["[2] Error: Unexpected character."]',
+      'Expected errors ["[line 1] Error: Unexpected character."], got ["[line 2] Error: Unexpected character."]',
     ]);
     expect(
       findMismatches(
         unexpected,
-        result({ errors: ['Unexpected character.'], exitCode: 65 }),
+        result({ errors: [syntaxError(1, 'Boom.')], exitCode: 65 }),
       ),
     ).toEqual([
-      'Expected errors ["[1] Error: Unexpected character."], got ["Unexpected character."]',
+      'Expected errors ["[line 1] Error: Unexpected character."], got ["[line 1] Error: Boom."]',
     ]);
     expect(findMismatches(unexpected, result({ exitCode: 65 }))).toEqual([
-      'Expected errors ["[1] Error: Unexpected character."], got []',
+      'Expected errors ["[line 1] Error: Unexpected character."], got []',
     ]);
   });
 
@@ -214,15 +234,12 @@ describe('findMismatches: compile errors', () => {
       findMismatches(
         unexpected,
         result({
-          errors: [
-            '[line 1] Error: Unexpected character.',
-            '[line 1] Error: Unexpected character.',
-          ],
+          errors: [unexpectedCharacter, unexpectedCharacter],
           exitCode: 65,
         }),
       ),
     ).toEqual([
-      'Expected errors ["[1] Error: Unexpected character."], got ["[1] Error: Unexpected character.","[1] Error: Unexpected character."]',
+      'Expected errors ["[line 1] Error: Unexpected character."], got ["[line 1] Error: Unexpected character.","[line 1] Error: Unexpected character."]',
     ]);
   });
 
@@ -230,11 +247,11 @@ describe('findMismatches: compile errors', () => {
     expect(
       findMismatches(
         expectations(),
-        result({ errors: ['[line 1] Error: Boom.'], exitCode: 65 }),
+        result({ errors: [syntaxError(1, 'Boom.')], exitCode: 65 }),
       ),
     ).toEqual([
       'Expected exit code 0, got 65',
-      'Expected errors [], got ["[1] Error: Boom."]',
+      'Expected errors [], got ["[line 1] Error: Boom."]',
     ]);
   });
 });
@@ -252,7 +269,7 @@ describe('findMismatches: runtime errors', () => {
         failing,
         result({
           output: ['1'],
-          errors: ['Operand must be a number.\n[line 2]'],
+          errors: [{ line: 2, message: 'Operand must be a number.' }],
           exitCode: 70,
         }),
       ),
@@ -265,7 +282,7 @@ describe('findMismatches: runtime errors', () => {
         failing,
         result({
           output: ['1'],
-          errors: ['Operand must be a number.\n[line 3]'],
+          errors: [{ line: 3, message: 'Operand must be a number.' }],
           exitCode: 70,
         }),
       ),
@@ -277,7 +294,7 @@ describe('findMismatches: runtime errors', () => {
         failing,
         result({
           output: ['1'],
-          errors: ['Operands must be numbers.\n[line 2]'],
+          errors: [{ line: 2, message: 'Operands must be numbers.' }],
           exitCode: 70,
         }),
       ),
