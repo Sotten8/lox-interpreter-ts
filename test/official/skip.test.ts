@@ -8,20 +8,27 @@ describe('skipReason', () => {
     ['variable/use.lox', 'file reason'],
   ]);
 
-  it('matches a directory entry to every file under it', () => {
-    expect(skipReason('block/a.lox', entries)).toBe('directory reason');
-    expect(skipReason('block/deeper/b.lox', entries)).toBe('directory reason');
+  it.each(['block/a.lox', 'block/deeper/b.lox'])(
+    'matches a directory entry to the file %s under it',
+    (file) => {
+      expect(skipReason(file, entries)).toBe('directory reason');
+    },
+  );
+
+  it('matches a file entry to that file', () => {
+    expect(skipReason('variable/use.lox', entries)).toBe('file reason');
   });
 
-  it('matches a file entry only to that file', () => {
-    expect(skipReason('variable/use.lox', entries)).toBe('file reason');
+  it('does not match a file entry to another file of its directory', () => {
     expect(skipReason('variable/other.lox', entries)).toBeUndefined();
   });
 
-  it('does not match a longer name or a nested directory of that name', () => {
-    expect(skipReason('blocks/a.lox', entries)).toBeUndefined();
-    expect(skipReason('block.lox', entries)).toBeUndefined();
-    expect(skipReason('other/block/a.lox', entries)).toBeUndefined();
+  it.each([
+    ['a longer name', 'blocks/a.lox'],
+    ['a file with the name of the directory', 'block.lox'],
+    ['a nested directory of that name', 'other/block/a.lox'],
+  ])('does not match %s', (_, file) => {
+    expect(skipReason(file, entries)).toBeUndefined();
   });
 
   it.each(BACKENDS)('gives a reason for every entry of the %s list', (name) => {

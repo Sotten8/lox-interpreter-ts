@@ -37,50 +37,56 @@ describe('findMismatches: output and exit code', () => {
         result({ output: ['1', '2'] }),
       ),
     ).toEqual([]);
+  });
+
+  it('finds nothing when nothing is expected and nothing is printed', () => {
     expect(findMismatches(expectations(), result())).toEqual([]);
   });
 
-  it('compares the lines of a printed value that contains newlines', () => {
-    expect(
-      findMismatches(
-        expectations({ output: ['1', '2', '3', 'end'] }),
-        result({ output: ['1\n2\n3', 'end'] }),
-      ),
-    ).toEqual([]);
-    expect(
-      findMismatches(
-        expectations({ output: ['a', '', 'b'] }),
-        result({ output: ['a\n\nb'] }),
-      ),
-    ).toEqual([]);
-    expect(
-      findMismatches(
-        expectations({ output: ['1', '2'] }),
-        result({ output: ['1\n3'] }),
-      ),
-    ).toEqual(['Output differs at line 2: expected "2", got "3"']);
-  });
+  it.each([
+    [['1', '2', '3', 'end'], ['1\n2\n3', 'end'], []],
+    [['a', '', 'b'], ['a\n\nb'], []],
+    [['1', '2'], ['1\n3'], ['Output differs at line 2: expected "2", got "3"']],
+  ])(
+    'compares the lines of a printed value that contains newlines: expected %j, printed %j',
+    (expected, printed, mismatches) => {
+      expect(
+        findMismatches(
+          expectations({ output: expected }),
+          result({ output: printed }),
+        ),
+      ).toEqual(mismatches);
+    },
+  );
 
-  it('reports every line where output differs', () => {
-    expect(
-      findMismatches(
-        expectations({ output: ['1', '2', '3'] }),
-        result({ output: ['1', 'x', 'y'] }),
-      ),
-    ).toEqual([
-      'Output differs at line 2: expected "2", got "x"',
-      'Output differs at line 3: expected "3", got "y"',
-    ]);
-    expect(
-      findMismatches(
-        expectations({ output: ['1', '2', '3'] }),
-        result({ output: ['3', '2', '1'] }),
-      ),
-    ).toEqual([
-      'Output differs at line 1: expected "1", got "3"',
-      'Output differs at line 3: expected "3", got "1"',
-    ]);
-  });
+  it.each([
+    [
+      ['1', '2', '3'],
+      ['1', 'x', 'y'],
+      [
+        'Output differs at line 2: expected "2", got "x"',
+        'Output differs at line 3: expected "3", got "y"',
+      ],
+    ],
+    [
+      ['1', '2', '3'],
+      ['3', '2', '1'],
+      [
+        'Output differs at line 1: expected "1", got "3"',
+        'Output differs at line 3: expected "3", got "1"',
+      ],
+    ],
+  ])(
+    'reports every line where output differs: expected %j, printed %j',
+    (expected, printed, mismatches) => {
+      expect(
+        findMismatches(
+          expectations({ output: expected }),
+          result({ output: printed }),
+        ),
+      ).toEqual(mismatches);
+    },
+  );
 
   describe('with many differing lines', () => {
     const differing = (count: number): string[] => {
@@ -91,43 +97,53 @@ describe('findMismatches: output and exit code', () => {
       );
     };
 
-    it('lists up to five lines and nothing more', () => {
-      const mismatches = differing(5);
+    const firstFive = [
+      'Output differs at line 1: expected "a0", got "b0"',
+      'Output differs at line 2: expected "a1", got "b1"',
+      'Output differs at line 3: expected "a2", got "b2"',
+      'Output differs at line 4: expected "a3", got "b3"',
+      'Output differs at line 5: expected "a4", got "b4"',
+    ];
 
-      expect(mismatches).toHaveLength(5);
-      expect(mismatches[4]).toBe(
-        'Output differs at line 5: expected "a4", got "b4"',
-      );
+    it('lists up to five lines and nothing more', () => {
+      expect(differing(5)).toEqual(firstFive);
     });
 
     it('shows five lines and counts the rest', () => {
-      const mismatches = differing(6);
+      expect(differing(6)).toEqual([...firstFive, '... and 1 more']);
+    });
 
-      expect(mismatches).toHaveLength(6);
-      expect(mismatches[4]).toBe(
-        'Output differs at line 5: expected "a4", got "b4"',
-      );
-      expect(mismatches[5]).toBe('... and 1 more');
-      expect(differing(9)[5]).toBe('... and 4 more');
+    it('counts all the lines after the fifth', () => {
+      expect(differing(9)).toEqual([...firstFive, '... and 4 more']);
     });
   });
 
-  it('reports missing, extra and empty output lines', () => {
+  it.each([
+    [
+      'a missing line',
+      ['1', '2'],
+      ['1'],
+      ['Output differs at line 2: expected "2", got nothing'],
+    ],
+    [
+      'an extra line',
+      ['1'],
+      ['1', '2'],
+      ['Output differs at line 2: expected nothing, got "2"'],
+    ],
+    [
+      'an empty line',
+      [''],
+      [],
+      ['Output differs at line 1: expected "", got nothing'],
+    ],
+  ])('reports %s', (_, expected, printed, mismatches) => {
     expect(
       findMismatches(
-        expectations({ output: ['1', '2'] }),
-        result({ output: ['1'] }),
+        expectations({ output: expected }),
+        result({ output: printed }),
       ),
-    ).toEqual(['Output differs at line 2: expected "2", got nothing']);
-    expect(
-      findMismatches(
-        expectations({ output: ['1'] }),
-        result({ output: ['1', '2'] }),
-      ),
-    ).toEqual(['Output differs at line 2: expected nothing, got "2"']);
-    expect(findMismatches(expectations({ output: [''] }), result())).toEqual([
-      'Output differs at line 1: expected "", got nothing',
-    ]);
+    ).toEqual(mismatches);
   });
 
   it('reports a wrong exit code', () => {
@@ -151,6 +167,9 @@ describe('findMismatches: compile errors', () => {
         result({ errors: [unexpectedCharacter], exitCode: 65 }),
       ),
     ).toEqual([]);
+  });
+
+  it('matches an error with another line and message', () => {
     expect(
       findMismatches(
         expectations({ compileErrors: ['[line 12] Error: a.'], exitCode: 65 }),
@@ -174,59 +193,46 @@ describe('findMismatches: compile errors', () => {
     ).toEqual([]);
   });
 
-  it('ignores the order of errors', () => {
-    const two = expectations({
-      compileErrors: ['[line 1] Error: a.', '[line 2] Error: b.'],
-      exitCode: 65,
-    });
-    const reversed = expectations({
-      compileErrors: ['[line 2] Error: b.', '[line 1] Error: a.'],
-      exitCode: 65,
-    });
-
+  it.each([
+    [
+      'expected in order, reported in reverse',
+      ['[line 1] Error: a.', '[line 2] Error: b.'],
+      [syntaxError(2, 'b.'), syntaxError(1, 'a.')],
+    ],
+    [
+      'expected in reverse, reported in order',
+      ['[line 2] Error: b.', '[line 1] Error: a.'],
+      [syntaxError(1, 'a.'), syntaxError(2, 'b.')],
+    ],
+  ])('ignores the order of errors: %s', (_, compileErrors, errors) => {
     expect(
       findMismatches(
-        two,
-        result({
-          errors: [syntaxError(2, 'b.'), syntaxError(1, 'a.')],
-          exitCode: 65,
-        }),
-      ),
-    ).toEqual([]);
-    expect(
-      findMismatches(
-        reversed,
-        result({
-          errors: [syntaxError(1, 'a.'), syntaxError(2, 'b.')],
-          exitCode: 65,
-        }),
+        expectations({ compileErrors, exitCode: 65 }),
+        result({ errors, exitCode: 65 }),
       ),
     ).toEqual([]);
   });
 
-  it('reports errors that do not match', () => {
-    expect(
-      findMismatches(
-        unexpected,
-        result({
-          errors: [syntaxError(2, 'Unexpected character.')],
-          exitCode: 65,
-        }),
-      ),
-    ).toEqual([
+  it.each([
+    [
+      'another line',
+      [syntaxError(2, 'Unexpected character.')],
       'Expected errors ["[line 1] Error: Unexpected character."], got ["[line 2] Error: Unexpected character."]',
-    ]);
-    expect(
-      findMismatches(
-        unexpected,
-        result({ errors: [syntaxError(1, 'Boom.')], exitCode: 65 }),
-      ),
-    ).toEqual([
+    ],
+    [
+      'another message',
+      [syntaxError(1, 'Boom.')],
       'Expected errors ["[line 1] Error: Unexpected character."], got ["[line 1] Error: Boom."]',
-    ]);
-    expect(findMismatches(unexpected, result({ exitCode: 65 }))).toEqual([
+    ],
+    [
+      'no error',
+      [],
       'Expected errors ["[line 1] Error: Unexpected character."], got []',
-    ]);
+    ],
+  ])('reports errors that do not match: %s', (_, errors, message) => {
+    expect(
+      findMismatches(unexpected, result({ errors, exitCode: 65 })),
+    ).toEqual([message]);
   });
 
   it('counts a repeated error', () => {
@@ -276,31 +282,24 @@ describe('findMismatches: runtime errors', () => {
     ).toEqual([]);
   });
 
-  it('reports a wrong line or a wrong message', () => {
-    expect(
-      findMismatches(
-        failing,
-        result({
-          output: ['1'],
-          errors: [{ line: 3, message: 'Operand must be a number.' }],
-          exitCode: 70,
-        }),
-      ),
-    ).toEqual([
+  it.each([
+    [
+      'a wrong line',
+      { line: 3, message: 'Operand must be a number.' },
       'Expected errors ["Operand must be a number.\\n[line 2]"], got ["Operand must be a number.\\n[line 3]"]',
-    ]);
+    ],
+    [
+      'a wrong message',
+      { line: 2, message: 'Operands must be numbers.' },
+      'Expected errors ["Operand must be a number.\\n[line 2]"], got ["Operands must be numbers.\\n[line 2]"]',
+    ],
+  ])('reports %s', (_, error, message) => {
     expect(
       findMismatches(
         failing,
-        result({
-          output: ['1'],
-          errors: [{ line: 2, message: 'Operands must be numbers.' }],
-          exitCode: 70,
-        }),
+        result({ output: ['1'], errors: [error], exitCode: 70 }),
       ),
-    ).toEqual([
-      'Expected errors ["Operand must be a number.\\n[line 2]"], got ["Operands must be numbers.\\n[line 2]"]',
-    ]);
+    ).toEqual([message]);
   });
 
   it('reports a program that finished without the error', () => {

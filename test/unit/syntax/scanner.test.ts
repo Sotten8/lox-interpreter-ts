@@ -12,19 +12,17 @@ const types = (source: string): TokenType[] =>
 
 describe('scan: basics', () => {
   it('returns only EOF for an empty file', () => {
-    const { tokens, errors } = scan('');
-
-    expect(tokens).toEqual([
-      { type: 'EOF', lexeme: '', literal: null, line: 1, column: 1 },
-    ]);
-    expect(errors).toEqual([]);
+    expect(scan('')).toEqual({
+      tokens: [{ type: 'EOF', lexeme: '', literal: null, line: 1, column: 1 }],
+      errors: [],
+    });
   });
 
   it('ignores space, tab and carriage return', () => {
-    const { tokens, errors } = scan(' \t\r ');
-
-    expect(tokens.map((token) => token.type)).toEqual(['EOF']);
-    expect(errors).toEqual([]);
+    expect(scan(' \t\r ')).toMatchObject({
+      tokens: [{ type: 'EOF' }],
+      errors: [],
+    });
   });
 
   it('scans a full statement', () => {
@@ -136,11 +134,17 @@ describe('scan: numbers', () => {
   });
 
   it('stops at the second dot', () => {
-    expect(types('1.2.3')).toEqual(['NUMBER', 'DOT', 'NUMBER', 'EOF']);
+    const tokens = scan('1.2.3').tokens.map((token) => [
+      token.type,
+      token.literal,
+    ]);
 
-    const literals = scan('1.2.3').tokens.map((token) => token.literal);
-
-    expect(literals).toEqual([1.2, null, 3, null]);
+    expect(tokens).toEqual([
+      ['NUMBER', 1.2],
+      ['DOT', null],
+      ['NUMBER', 3],
+      ['EOF', null],
+    ]);
   });
 
   it('gives three tokens for number, dot and name', () => {
@@ -163,12 +167,24 @@ describe('scan: strings', () => {
     expect(scan('""').tokens[0]?.literal).toBe('');
   });
 
-  it('allows many lines in a string and keeps the first line', () => {
-    const { tokens, errors } = scan('"a\nb"\nx');
+  it('reports no error for a string with many lines', () => {
+    expect(scan('"a\nb"\nx').errors).toEqual([]);
+  });
 
-    expect(errors).toEqual([]);
-    expect(tokens[0]).toMatchObject({ literal: 'a\nb', line: 1, column: 1 });
-    expect(tokens[1]).toMatchObject({ lexeme: 'x', line: 3, column: 1 });
+  it('keeps the first line for a string with many lines', () => {
+    expect(scan('"a\nb"\nx').tokens[0]).toMatchObject({
+      literal: 'a\nb',
+      line: 1,
+      column: 1,
+    });
+  });
+
+  it('counts the lines inside a string with many lines', () => {
+    expect(scan('"a\nb"\nx').tokens[1]).toMatchObject({
+      lexeme: 'x',
+      line: 3,
+      column: 1,
+    });
   });
 
   it('keeps the right column after a multi-line string', () => {
@@ -182,12 +198,13 @@ describe('scan: strings', () => {
   });
 
   it('puts the error on the first line of an unclosed string', () => {
-    const { tokens, errors } = scan('1\n"abc');
-
-    expect(errors).toEqual([
+    expect(scan('1\n"abc').errors).toEqual([
       { line: 2, column: 1, where: '', message: 'Unterminated string.' },
     ]);
-    expect(tokens.map((token) => token.type)).toEqual(['NUMBER', 'EOF']);
+  });
+
+  it('gives no token for an unclosed string', () => {
+    expect(types('1\n"abc')).toEqual(['NUMBER', 'EOF']);
   });
 
   it('puts the error on the first line of an unclosed multi-line string', () => {
@@ -201,17 +218,17 @@ describe('scan: strings', () => {
 
 describe('scan: identifiers and keywords', () => {
   it('allows letters, digits and underscore in names', () => {
-    const lexemes = scan('foo _bar baz1 a_2').tokens.map(
-      (token) => token.lexeme,
-    );
+    const tokens = scan('foo _bar baz1 a_2').tokens.map((token) => [
+      token.type,
+      token.lexeme,
+    ]);
 
-    expect(lexemes).toEqual(['foo', '_bar', 'baz1', 'a_2', '']);
-    expect(types('foo _bar baz1 a_2')).toEqual([
-      'IDENTIFIER',
-      'IDENTIFIER',
-      'IDENTIFIER',
-      'IDENTIFIER',
-      'EOF',
+    expect(tokens).toEqual([
+      ['IDENTIFIER', 'foo'],
+      ['IDENTIFIER', '_bar'],
+      ['IDENTIFIER', 'baz1'],
+      ['IDENTIFIER', 'a_2'],
+      ['EOF', ''],
     ]);
   });
 
@@ -285,11 +302,16 @@ describe('scan: positions', () => {
     ]);
   });
 
-  it('counts a Windows line break as one new line without errors', () => {
-    const { tokens, errors } = scan('a\r\nb');
+  it('counts a Windows line break as one new line', () => {
+    expect(scan('a\r\nb').tokens[1]).toMatchObject({
+      lexeme: 'b',
+      line: 2,
+      column: 1,
+    });
+  });
 
-    expect(errors).toEqual([]);
-    expect(tokens[1]).toMatchObject({ lexeme: 'b', line: 2, column: 1 });
+  it('reports no error for a Windows line break', () => {
+    expect(scan('a\r\nb').errors).toEqual([]);
   });
 
   it('puts EOF on the next line after the last new line', () => {
@@ -302,28 +324,25 @@ describe('scan: positions', () => {
 });
 
 describe('scan: errors', () => {
-  it('reports a bad character and continues', () => {
-    const { tokens, errors } = scan('1 @ 2 # 3');
-
-    expect(tokens.map((token) => token.type)).toEqual([
-      'NUMBER',
-      'NUMBER',
-      'NUMBER',
-      'EOF',
-    ]);
-    expect(errors).toEqual([
+  it('reports every bad character', () => {
+    expect(scan('1 @ 2 # 3').errors).toEqual([
       { line: 1, column: 3, where: '', message: 'Unexpected character.' },
       { line: 1, column: 7, where: '', message: 'Unexpected character.' },
     ]);
   });
 
-  it('reports a letter outside a to z as a bad character', () => {
-    const { tokens, errors } = scan(String.fromCharCode(233));
+  it('continues after a bad character', () => {
+    expect(types('1 @ 2 # 3')).toEqual(['NUMBER', 'NUMBER', 'NUMBER', 'EOF']);
+  });
 
-    expect(tokens.map((token) => token.type)).toEqual(['EOF']);
-    expect(errors).toEqual([
+  it('reports a letter outside a to z as a bad character', () => {
+    expect(scan(String.fromCharCode(233)).errors).toEqual([
       { line: 1, column: 1, where: '', message: 'Unexpected character.' },
     ]);
+  });
+
+  it('gives no token for a letter outside a to z', () => {
+    expect(types(String.fromCharCode(233))).toEqual(['EOF']);
   });
 
   it('reports the correct line number of an error', () => {
@@ -348,34 +367,40 @@ describe('scan on official tests', () => {
   const scannerErrorPattern =
     /^\[line \d+\] Error: (Unexpected character\.|Unterminated string\.)$/;
 
-  it('ends every file with one EOF', () => {
-    for (const file of files) {
-      const { tokens } = scan(readFileSync(join(suiteDirectory, file), 'utf8'));
-      const eofCount = tokens.filter((token) => token.type === 'EOF').length;
+  const sourceOf = (file: string): string =>
+    readFileSync(join(suiteDirectory, file), 'utf8');
 
-      expect(eofCount, file).toBe(1);
-      expect(tokens[tokens.length - 1]?.type, file).toBe('EOF');
-    }
+  const scannerErrorsExpectedIn = (source: string): string[] =>
+    parseExpectations(source)
+      .compileErrors.filter((error) => scannerErrorPattern.test(error))
+      .sort();
+
+  it.each(files)('ends %s with exactly one EOF', (file) => {
+    const { tokens } = scan(sourceOf(file));
+    const eofPositions = tokens.flatMap((token, index) =>
+      token.type === 'EOF' ? [index] : [],
+    );
+
+    expect(eofPositions).toEqual([tokens.length - 1]);
   });
 
-  it('reports the same scanner errors as the book', () => {
-    let filesWithScannerErrors = 0;
-
-    for (const file of files) {
-      const source = readFileSync(join(suiteDirectory, file), 'utf8');
-      const expected = parseExpectations(source)
-        .compileErrors.filter((error) => scannerErrorPattern.test(error))
-        .sort();
+  it.each(files)(
+    'reports the same scanner errors as the book in %s',
+    (file) => {
+      const source = sourceOf(file);
       const actual = scan(source)
         .errors.map((error) => `[line ${error.line}] Error: ${error.message}`)
         .sort();
 
-      expect(actual, file).toEqual(expected);
-      if (expected.length > 0) {
-        filesWithScannerErrors += 1;
-      }
-    }
+      expect(actual).toEqual(scannerErrorsExpectedIn(source));
+    },
+  );
 
-    expect(filesWithScannerErrors).toBeGreaterThan(0);
+  it('finds scanner errors in at least one file of the book', () => {
+    const filesWithScannerErrors = files.filter(
+      (file) => scannerErrorsExpectedIn(sourceOf(file)).length > 0,
+    );
+
+    expect(filesWithScannerErrors.length).toBeGreaterThan(0);
   });
 });

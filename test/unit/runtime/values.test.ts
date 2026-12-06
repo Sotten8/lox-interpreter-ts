@@ -7,70 +7,78 @@ import {
 } from '../../../src/runtime/values';
 
 describe('isTruthy function tests', () => {
-  it('treats nil and false as false', () => {
-    expect(isTruthy(null)).toBe(false);
-    expect(isTruthy(false)).toBe(false);
+  it.each<[string, LoxValue]>([
+    ['nil', null],
+    ['false', false],
+  ])('treats %s as false', (_, value) => {
+    expect(isTruthy(value)).toBe(false);
   });
 
-  it('treats every other value as true, even 0, "" and NaN', () => {
-    const values: [string, LoxValue][] = [
-      ['true', true],
-      ['zero', 0],
-      ['the empty string', ''],
-      ['NaN', NaN],
-    ];
-
-    for (const [name, value] of values) {
-      expect(isTruthy(value), name).toBe(true);
-    }
+  it.each<[string, LoxValue]>([
+    ['true', true],
+    ['zero', 0],
+    ['the empty string', ''],
+    ['NaN', NaN],
+  ])('treats %s as true', (_, value) => {
+    expect(isTruthy(value)).toBe(true);
   });
 });
 
 describe('isEqual function tests', () => {
-  it('compares values of the same type by value', () => {
-    expect(isEqual(null, null)).toBe(true);
-    expect(isEqual(true, true)).toBe(true);
-    expect(isEqual('ab', 'ab')).toBe(true);
-    expect(isEqual(1, 2)).toBe(false);
+  it.each<[string, LoxValue, LoxValue, boolean]>([
+    ['nil and nil', null, null, true],
+    ['true and true', true, true, true],
+    ['the same strings', 'ab', 'ab', true],
+    ['different numbers', 1, 2, false],
+  ])('compares %s of the same type by value', (_, left, right, expected) => {
+    expect(isEqual(left, right)).toBe(expected);
   });
 
-  it('treats values of different types as not equal', () => {
-    const values: LoxValue[] = [null, false, 0, '', '0'];
+  const values: LoxValue[] = [null, false, 0, '', '0'];
+  const differentPairs = values.flatMap((left) =>
+    values
+      .filter((right) => right !== left)
+      .map((right): [LoxValue, LoxValue] => [left, right]),
+  );
 
-    for (const left of values) {
-      for (const right of values) {
-        if (left !== right) {
-          expect(isEqual(left, right), `${left} and ${right}`).toBe(false);
-        }
-      }
-    }
+  it.each(differentPairs)('treats %j and %j as not equal', (left, right) => {
+    expect(isEqual(left, right)).toBe(false);
   });
 
-  it('compares NaN and -0 like JavaScript', () => {
+  it('does not equal NaN to NaN', () => {
     expect(isEqual(NaN, NaN)).toBe(false);
+  });
+
+  it('equals 0 to -0', () => {
     expect(isEqual(0, -0)).toBe(true);
   });
 });
 
 describe('stringify function tests', () => {
-  it('writes nil, booleans and strings', () => {
-    expect(stringify(null)).toBe('nil');
-    expect(stringify(true)).toBe('true');
-    expect(stringify('hi')).toBe('hi');
-    expect(stringify('')).toBe('');
+  it.each<[string, LoxValue, string]>([
+    ['nil', null, 'nil'],
+    ['true', true, 'true'],
+    ['a string', 'hi', 'hi'],
+    ['the empty string', '', ''],
+  ])('writes %s', (_, value, printed) => {
+    expect(stringify(value)).toBe(printed);
   });
 
-  it('writes numbers without a trailing .0', () => {
-    expect(stringify(7)).toBe('7');
-    expect(stringify(3.5)).toBe('3.5');
-    expect(stringify(0)).toBe('0');
+  it.each<[number, string]>([
+    [7, '7'],
+    [3.5, '3.5'],
+    [0, '0'],
+  ])('writes the number %s without a trailing .0', (value, printed) => {
+    expect(stringify(value)).toBe(printed);
   });
 
-  it('writes -0, Infinity and NaN', () => {
-    expect(stringify(-0)).toBe('-0');
-    expect(stringify(Infinity)).toBe('Infinity');
-    expect(stringify(-Infinity)).toBe('-Infinity');
-    expect(stringify(NaN)).toBe('NaN');
+  it.each<[string, number, string]>([
+    ['-0', -0, '-0'],
+    ['Infinity', Infinity, 'Infinity'],
+    ['-Infinity', -Infinity, '-Infinity'],
+    ['NaN', NaN, 'NaN'],
+  ])('writes %s', (_, value, printed) => {
+    expect(stringify(value)).toBe(printed);
   });
 
   const shelf: LoxValue = { kind: 'class', name: 'Shelf' };

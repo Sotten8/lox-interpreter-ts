@@ -24,15 +24,15 @@ const errorOf = (action: () => unknown): string | null => {
 };
 
 describe('environment: one scope', () => {
-  it('returns a defined value, including nil and false', () => {
+  it.each([
+    ['a number', 1],
+    ['nil', null],
+    ['false', false],
+  ])('returns a defined value that is %s', (_, value) => {
     const environment = new Environment();
-    environment.define('a', 1);
-    environment.define('b', null);
-    environment.define('c', false);
+    environment.define('a', value);
 
-    expect(environment.get(name('a'))).toBe(1);
-    expect(environment.get(name('b'))).toBeNull();
-    expect(environment.get(name('c'))).toBe(false);
+    expect(environment.get(name('a'))).toBe(value);
   });
 
   it('reports an undefined variable with the line of the name', () => {
@@ -51,42 +51,59 @@ describe('environment: one scope', () => {
     expect(environment.get(name('a'))).toBe('new');
   });
 
-  it('assigns to a defined variable and reports an undefined one', () => {
+  it('assigns to a defined variable', () => {
     const environment = new Environment();
     environment.define('a', 1);
     environment.assign(name('a'), 2);
 
     expect(environment.get(name('a'))).toBe(2);
+  });
+
+  it('reports an assignment to an undefined variable with the line of the name', () => {
+    const environment = new Environment();
+
     expect(errorOf(() => environment.assign(name('b', 5), 1))).toBe(
       "Undefined variable 'b'.\n[line 5]",
     );
+  });
+
+  it('does not define a variable by a failed assignment', () => {
+    const environment = new Environment();
+    environment.define('a', 1);
+
+    expect(errorOf(() => environment.assign(name('b', 5), 1))).not.toBeNull();
     expect(errorOf(() => environment.get(name('b')))).toBe(
       "Undefined variable 'b'.\n[line 1]",
     );
   });
 
-  it('treats names of JavaScript objects as ordinary variables', () => {
-    const environment = new Environment();
+  it.each(['constructor', 'toString', '__proto__'])(
+    'treats %s as an ordinary variable',
+    (word) => {
+      const environment = new Environment();
 
-    for (const word of ['constructor', 'toString', '__proto__']) {
-      expect(
-        errorOf(() => environment.get(name(word))),
-        word,
-      ).toBe(`Undefined variable '${word}'.\n[line 1]`);
+      expect(errorOf(() => environment.get(name(word)))).toBe(
+        `Undefined variable '${word}'.\n[line 1]`,
+      );
       environment.define(word, 1);
-      expect(environment.get(name(word)), word).toBe(1);
-    }
-  });
+      expect(environment.get(name(word))).toBe(1);
+    },
+  );
 });
 
 describe('environment: nested scopes', () => {
-  it('reads a variable of an enclosing scope', () => {
+  it.each([
+    ['the scope around it', 1],
+    ['two scopes around it', 2],
+  ])('reads a variable of %s', (_, depth) => {
     const outer = new Environment();
     outer.define('a', 1);
-    const inner = new Environment(outer);
+    let reader = outer;
+    for (let step = 0; step < depth; step++) {
+      reader = new Environment(reader);
+    }
 
-    expect(inner.get(name('a'))).toBe(1);
-    expect(new Environment(inner).get(name('a'))).toBe(1);
+    expect(reader.get(name('a'))).toBe(1);
   });
 
   it('lets an inner variable hide the outer one without changing it', () => {
@@ -99,30 +116,37 @@ describe('environment: nested scopes', () => {
     expect(outer.get(name('a'))).toBe('outer');
   });
 
-  it('assigns to the nearest scope that defines the variable', () => {
+  it('assigns to the scope around when only it defines the variable', () => {
     const outer = new Environment();
     outer.define('a', 1);
+    const inner = new Environment(outer);
+
+    inner.assign(name('a'), 10);
+
+    expect(outer.get(name('a'))).toBe(10);
+  });
+
+  it('assigns to the nearest scope that defines the variable', () => {
+    const outer = new Environment();
     outer.define('b', 1);
     const inner = new Environment(outer);
     inner.define('b', 2);
 
-    inner.assign(name('a'), 10);
     inner.assign(name('b'), 20);
 
-    expect(outer.get(name('a'))).toBe(10);
-    expect(outer.get(name('b'))).toBe(1);
     expect(inner.get(name('b'))).toBe(20);
+    expect(outer.get(name('b'))).toBe(1);
   });
 
-  it('does not see variables of an inner scope from the outer one', () => {
+  it.each([
+    ['reading', (outer: Environment) => outer.get(name('a'))],
+    ['assigning', (outer: Environment) => outer.assign(name('a'), 2)],
+  ])('does not see a variable of an inner scope when %s', (_, action) => {
     const outer = new Environment();
     const inner = new Environment(outer);
     inner.define('a', 1);
 
-    expect(errorOf(() => outer.get(name('a')))).toBe(
-      "Undefined variable 'a'.\n[line 1]",
-    );
-    expect(errorOf(() => outer.assign(name('a'), 2))).toBe(
+    expect(errorOf(() => action(outer))).toBe(
       "Undefined variable 'a'.\n[line 1]",
     );
   });
@@ -139,21 +163,24 @@ describe('environment: access by distance', () => {
     return [outer, middle, inner];
   };
 
-  it('reads at distance 0, 1 and 2', () => {
+  it.each([
+    [0, 'inner'],
+    [1, 'middle'],
+    [2, 'outer'],
+  ])('reads at distance %s', (distance, expected) => {
     const [, , inner] = chain();
 
-    expect(inner.getAt(0, 'a')).toBe('inner');
-    expect(inner.getAt(1, 'a')).toBe('middle');
-    expect(inner.getAt(2, 'a')).toBe('outer');
+    expect(inner.getAt(distance, 'a')).toBe(expected);
   });
 
-  it('reads nil and false', () => {
+  it.each([
+    ['nil', null],
+    ['false', false],
+  ])('reads %s', (_, value) => {
     const environment = new Environment();
-    environment.define('n', null);
-    environment.define('f', false);
+    environment.define('a', value);
 
-    expect(environment.getAt(0, 'n')).toBeNull();
-    expect(environment.getAt(0, 'f')).toBe(false);
+    expect(environment.getAt(0, 'a')).toBe(value);
   });
 
   it('assigns only at the given distance', () => {

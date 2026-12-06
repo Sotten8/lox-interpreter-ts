@@ -14,6 +14,11 @@ function compileSource(source: string): Chunk {
 
 const codeOf = (source: string): number[] => compileSource(source).code;
 
+const codeAndConstants = (source: string) => {
+  const { code, constants } = compileSource(source);
+  return { code, constants };
+};
+
 describe('compiler: statements', () => {
   it('compiles an empty program to Return', () => {
     expect(codeOf('')).toEqual([OpCode.Return]);
@@ -46,10 +51,10 @@ describe('compiler: literals', () => {
     ['true', OpCode.True],
     ['false', OpCode.False],
   ])('uses an own instruction for %s', (source, opcode) => {
-    const chunk = compileSource(`${source};`);
-
-    expect(chunk.code).toEqual([opcode, OpCode.Pop, OpCode.Return]);
-    expect(chunk.constants).toEqual([]);
+    expect(codeAndConstants(`${source};`)).toEqual({
+      code: [opcode, OpCode.Pop, OpCode.Return],
+      constants: [],
+    });
   });
 
   it.each([
@@ -58,10 +63,10 @@ describe('compiler: literals', () => {
     ['"fig"', 'fig'],
     ['""', ''],
   ])('puts %s into the constants', (source, value) => {
-    const chunk = compileSource(`${source};`);
-
-    expect(chunk.code).toEqual([OpCode.Constant, 0, OpCode.Pop, OpCode.Return]);
-    expect(chunk.constants).toEqual([value]);
+    expect(codeAndConstants(`${source};`)).toEqual({
+      code: [OpCode.Constant, 0, OpCode.Pop, OpCode.Return],
+      constants: [value],
+    });
   });
 
   it('adds no instruction for parentheses', () => {
@@ -104,16 +109,16 @@ describe('compiler: operators', () => {
   });
 
   it('keeps the order of the constants of an expression', () => {
-    const chunk = compileSource('8 - 3 * 2;');
-
-    expect(chunk.code).toEqual([
-      ...[OpCode.Constant, 0],
-      ...[OpCode.Constant, 1],
-      ...[OpCode.Constant, 2],
-      ...[OpCode.Multiply, OpCode.Subtract],
-      ...[OpCode.Pop, OpCode.Return],
-    ]);
-    expect(chunk.constants).toEqual([8, 3, 2]);
+    expect(codeAndConstants('8 - 3 * 2;')).toEqual({
+      code: [
+        ...[OpCode.Constant, 0],
+        ...[OpCode.Constant, 1],
+        ...[OpCode.Constant, 2],
+        ...[OpCode.Multiply, OpCode.Subtract],
+        ...[OpCode.Pop, OpCode.Return],
+      ],
+      constants: [8, 3, 2],
+    });
   });
 });
 
@@ -143,14 +148,14 @@ describe('compiler: lines', () => {
 
 describe('compiler: global variables', () => {
   it('defines a global with the value of its initializer', () => {
-    const chunk = compileSource('var size = 4;');
-
-    expect(chunk.code).toEqual([
-      ...[OpCode.Constant, 0],
-      ...[OpCode.DefineGlobal, 1],
-      OpCode.Return,
-    ]);
-    expect(chunk.constants).toEqual([4, 'size']);
+    expect(codeAndConstants('var size = 4;')).toEqual({
+      code: [
+        ...[OpCode.Constant, 0],
+        ...[OpCode.DefineGlobal, 1],
+        OpCode.Return,
+      ],
+      constants: [4, 'size'],
+    });
   });
 
   it('defines a global without an initializer as nil', () => {
@@ -162,37 +167,34 @@ describe('compiler: global variables', () => {
   });
 
   it('reads a global by its name', () => {
-    const chunk = compileSource('size;');
-
-    expect(chunk.code).toEqual([
-      ...[OpCode.GetGlobal, 0],
-      ...[OpCode.Pop, OpCode.Return],
-    ]);
-    expect(chunk.constants).toEqual(['size']);
+    expect(codeAndConstants('size;')).toEqual({
+      code: [...[OpCode.GetGlobal, 0], ...[OpCode.Pop, OpCode.Return]],
+      constants: ['size'],
+    });
   });
 
   it('compiles the value before it assigns a global', () => {
-    const chunk = compileSource('size = 4;');
-
-    expect(chunk.code).toEqual([
-      ...[OpCode.Constant, 0],
-      ...[OpCode.SetGlobal, 1],
-      ...[OpCode.Pop, OpCode.Return],
-    ]);
-    expect(chunk.constants).toEqual([4, 'size']);
+    expect(codeAndConstants('size = 4;')).toEqual({
+      code: [
+        ...[OpCode.Constant, 0],
+        ...[OpCode.SetGlobal, 1],
+        ...[OpCode.Pop, OpCode.Return],
+      ],
+      constants: [4, 'size'],
+    });
   });
 });
 
 describe('compiler: local variables', () => {
   it('keeps a local on the stack without its name', () => {
-    const chunk = compileSource('{ var a = 7; print a; }');
-
-    expect(chunk.code).toEqual([
-      ...[OpCode.Constant, 0],
-      ...[OpCode.GetLocal, 0, OpCode.Print],
-      ...[OpCode.Pop, OpCode.Return],
-    ]);
-    expect(chunk.constants).toEqual([7]);
+    expect(codeAndConstants('{ var a = 7; print a; }')).toEqual({
+      code: [
+        ...[OpCode.Constant, 0],
+        ...[OpCode.GetLocal, 0, OpCode.Print],
+        ...[OpCode.Pop, OpCode.Return],
+      ],
+      constants: [7],
+    });
   });
 
   it('gives locals slots in the order of declaration', () => {
@@ -534,8 +536,10 @@ describe('compiler: upvalues', () => {
     const middle = firstFunctionIn(functionIn(source));
     const innermost = firstFunctionIn(middle);
 
-    expect(middle.upvalues).toEqual([{ index: 1, isLocal: true }]);
-    expect(innermost.upvalues).toEqual([{ index: 0, isLocal: false }]);
+    expect({ middle: middle.upvalues, innermost: innermost.upvalues }).toEqual({
+      middle: [{ index: 1, isLocal: true }],
+      innermost: [{ index: 0, isLocal: false }],
+    });
   });
 
   it('reuses the upvalue for the same variable', () => {
@@ -550,25 +554,29 @@ describe('compiler: upvalues', () => {
     const source = 'fun o() { var a; var b; fun i() { return b + a; } }';
     const inner = firstFunctionIn(functionIn(source));
 
-    expect(inner.upvalues).toEqual([
-      { index: 2, isLocal: true },
-      { index: 1, isLocal: true },
-    ]);
-    expect(inner.chunk.code).toEqual([
-      ...[OpCode.GetUpvalue, 0, OpCode.GetUpvalue, 1],
-      ...[OpCode.Add, OpCode.Return, OpCode.Nil, OpCode.Return],
-    ]);
+    expect({ upvalues: inner.upvalues, code: inner.chunk.code }).toEqual({
+      upvalues: [
+        { index: 2, isLocal: true },
+        { index: 1, isLocal: true },
+      ],
+      code: [
+        ...[OpCode.GetUpvalue, 0, OpCode.GetUpvalue, 1],
+        ...[OpCode.Add, OpCode.Return, OpCode.Nil, OpCode.Return],
+      ],
+    });
   });
 
   it('prefers a parameter over a local of the outer function', () => {
     const source = 'fun o() { var a; fun i(a) { return a; } }';
     const inner = firstFunctionIn(functionIn(source));
 
-    expect(inner.upvalues).toEqual([]);
-    expect(inner.chunk.code).toEqual([
-      ...[OpCode.GetLocal, 1, OpCode.Return],
-      ...[OpCode.Nil, OpCode.Return],
-    ]);
+    expect({ upvalues: inner.upvalues, code: inner.chunk.code }).toEqual({
+      upvalues: [],
+      code: [
+        ...[OpCode.GetLocal, 1, OpCode.Return],
+        ...[OpCode.Nil, OpCode.Return],
+      ],
+    });
   });
 
   it('reads a global of the same name after the block ended', () => {
