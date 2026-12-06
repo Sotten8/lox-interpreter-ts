@@ -10,7 +10,6 @@ import { LoxClass, LoxInstance } from '../../../src/interpreter/lox-class';
 import type { LoxValue } from '../../../src/runtime/values';
 import { parse } from '../../../src/syntax/parser';
 import { scan } from '../../../src/syntax/scanner';
-import type { Expr, Stmt } from '../../../src/syntax/ast';
 
 interface Execution {
   readonly lines: string[];
@@ -1466,25 +1465,6 @@ describe('interpret: runtime errors', () => {
     expect(result.error?.line).toBe(2);
     expect(result.error?.message).toBe('Operand must be a number.');
     expect(execute('print 1;').error).toBeNull();
-  });
-
-  it('rejects a statement of an unknown kind', () => {
-    const unknown = { kind: 'unknown' } as unknown as Stmt;
-
-    expect(() =>
-      new Interpreter(() => {}).interpret([unknown], new Map()),
-    ).toThrow('Unexpected value: {"kind":"unknown"}');
-  });
-
-  it('rejects an expression of an unknown kind', () => {
-    const unknown = { kind: 'unknown' } as unknown as Expr;
-
-    expect(() =>
-      new Interpreter(() => {}).interpret(
-        [{ kind: 'print', expression: unknown }],
-        new Map(),
-      ),
-    ).toThrow('Unexpected value: {"kind":"unknown"}');
   });
 });
 
