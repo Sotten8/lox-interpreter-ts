@@ -30,8 +30,9 @@ export interface ResolveResult {
   readonly errors: readonly CompileError[];
 }
 
-type FunctionType = 'none' | 'function' | 'method' | 'initializer';
+type FunctionType = 'none' | 'function' | 'initializer';
 
+/** 'class' is a class without a superclass: `this` is allowed, `super` is not. */
 type ClassType = 'none' | 'class' | 'subclass';
 
 export function resolve(statements: readonly Stmt[]): ResolveResult {
@@ -43,7 +44,8 @@ export function resolve(statements: readonly Stmt[]): ResolveResult {
 class Resolver {
   readonly bindings = new Map<ResolvedExpr, Binding>();
   readonly errors: CompileError[] = [];
-  private readonly scopes: Map<string, boolean>[] = [];
+  private readonly scopes: Set<string>[] = [];
+  private initializing: string | null = null;
   private currentFunction: FunctionType = 'none';
   private currentClass: ClassType = 'none';
 
@@ -62,9 +64,10 @@ class Resolver {
       case 'var':
         this.declare(stmt.name);
         if (stmt.initializer !== null) {
+          this.initializing = stmt.name.lexeme;
           this.resolveExpression(stmt.initializer);
+          this.initializing = null;
         }
-        this.define(stmt.name);
         return;
       case 'block':
         this.beginScope();
@@ -84,14 +87,12 @@ class Resolver {
         return;
       case 'function':
         this.declare(stmt.name);
-        this.define(stmt.name);
         this.resolveFunction(stmt, 'function');
         return;
       case 'class': {
         const enclosingClass = this.currentClass;
         this.currentClass = 'class';
         this.declare(stmt.name);
-        this.define(stmt.name);
         if (stmt.superclass !== null) {
           this.currentClass = 'subclass';
           if (stmt.superclass.name.lexeme === stmt.name.lexeme) {
@@ -101,13 +102,13 @@ class Resolver {
             );
           }
           this.resolveExpression(stmt.superclass);
-          this.beginScope().set(SUPER_NAME, true);
+          this.beginScope().add(SUPER_NAME);
         }
-        this.beginScope().set(THIS_NAME, true);
+        this.beginScope().add(THIS_NAME);
         for (const method of stmt.methods) {
           this.resolveFunction(
             method,
-            method.name.lexeme === INIT_NAME ? 'initializer' : 'method',
+            method.name.lexeme === INIT_NAME ? 'initializer' : 'function',
           );
         }
         this.endScope();
@@ -153,7 +154,7 @@ class Resolver {
         this.resolveExpression(expr.right);
         return;
       case 'variable':
-        if (this.scopes.at(-1)?.get(expr.name.lexeme) === false) {
+        if (this.scopes.length > 0 && expr.name.lexeme === this.initializing) {
           this.report(
             expr.name,
             "Can't read local variable in its own initializer.",
@@ -208,15 +209,14 @@ class Resolver {
     this.beginScope();
     for (const param of stmt.params) {
       this.declare(param);
-      this.define(param);
     }
     this.resolveStatements(stmt.body);
     this.endScope();
     this.currentFunction = enclosingFunction;
   }
 
-  private beginScope(): Map<string, boolean> {
-    const scope = new Map<string, boolean>();
+  private beginScope(): Set<string> {
+    const scope = new Set<string>();
     this.scopes.push(scope);
     return scope;
   }
@@ -233,11 +233,7 @@ class Resolver {
     if (scope.has(name.lexeme)) {
       this.report(name, 'Already a variable with this name in this scope.');
     }
-    scope.set(name.lexeme, false);
-  }
-
-  private define(name: Token): void {
-    this.scopes.at(-1)?.set(name.lexeme, true);
+    scope.add(name.lexeme);
   }
 
   private report(token: Token, message: string): void {
@@ -245,8 +241,8 @@ class Resolver {
   }
 
   private resolveLocal(expr: ResolvedExpr, name: string): void {
-    for (let distance = 0; distance < this.scopes.length; distance++) {
-      if (this.scopes.at(-1 - distance)?.has(name)) {
+    for (const [distance, scope] of [...this.scopes].reverse().entries()) {
+      if (scope.has(name)) {
         this.bindings.set(expr, distance);
         return;
       }
