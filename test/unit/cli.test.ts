@@ -262,6 +262,22 @@ describe('cli: --ast', () => {
     });
   });
 
+  it('does not run the program', () => {
+    expect(runCli(['--ast', scriptWith('print -nil;')])).toEqual({
+      code: 0,
+      stdout: '(print (- nil))\n',
+      stderr: '',
+    });
+  });
+
+  it('prints a syntax error to stderr and exits with 65', () => {
+    expect(runCli(['--ast', scriptWith('var;')])).toEqual({
+      code: 65,
+      stdout: '',
+      stderr: "[line 1] Error at ';': Expect variable name.\n",
+    });
+  });
+
   it('prints the usage and exits with 64 for --ast after the script', () => {
     expect(runCli([scriptWith('print 1;'), '--ast'])).toEqual({
       code: 64,
