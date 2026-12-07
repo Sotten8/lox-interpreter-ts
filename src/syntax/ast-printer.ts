@@ -36,6 +36,7 @@ export function printExpr(expr: Expr): string {
       return 'this';
     case 'super':
       return `(super ${expr.method.lexeme})`;
+    // Stryker disable next-line ConditionalExpression: the switch is exhaustive
     /* v8 ignore next -- the switch is exhaustive */
     default:
       return assertNever(expr);
@@ -82,6 +83,7 @@ export function printStmt(stmt: Stmt): string {
       const params = `(${stmt.params.map((param) => param.lexeme).join(' ')})`;
       return `(${['fun', stmt.name.lexeme, params, ...stmt.body.map(printStmt)].join(' ')})`;
     }
+    // Stryker disable next-line ConditionalExpression: the switch is exhaustive
     /* v8 ignore next -- the switch is exhaustive */
     default:
       return assertNever(stmt);

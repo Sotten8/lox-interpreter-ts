@@ -691,6 +691,13 @@ describe('printAst', () => {
     });
   });
 
+  it('keeps one line for a statement with a line break or a backslash', () => {
+    expect(printAst('print "top\nbottom";\nprint "a\\b";').trees).toEqual([
+      '(print "top\\nbottom")',
+      '(print "a\\\\b")',
+    ]);
+  });
+
   it('prints a number too large for a double as Infinity', () => {
     expect(printAst(`print ${'9'.repeat(400)};`).trees).toEqual([
       '(print Infinity)',

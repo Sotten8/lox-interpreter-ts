@@ -157,6 +157,35 @@ describe('main: --vm', () => {
   );
 });
 
+describe('main: --ast', () => {
+  it.each([
+    [
+      'one line for every statement',
+      'print "left\nright";\nprint "x\\y";',
+      0,
+      '(print "left\\nright")\n(print "x\\\\y")\n',
+      '',
+    ],
+    [
+      'a syntax error',
+      'print (1;',
+      65,
+      '',
+      "[line 1] Error at ';': Expect ')' after expression.\n",
+    ],
+  ])(
+    'reports %s',
+    (_, source, status, stdout, stderr) => {
+      expect(runMain(['--ast', scriptWith(source)])).toEqual({
+        status,
+        stdout,
+        stderr,
+      });
+    },
+    TIMEOUT,
+  );
+});
+
 describe('main: output of a program that does not end', () => {
   it(
     'keeps writing output while the program runs',

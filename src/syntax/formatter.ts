@@ -55,6 +55,7 @@ function formatExpr(expr: Expr): string {
       return 'this';
     case 'super':
       return `super.${expr.method.lexeme}`;
+    // Stryker disable next-line ConditionalExpression: the switch is exhaustive
     /* v8 ignore next -- the switch is exhaustive */
     default:
       return assertNever(expr);
@@ -112,6 +113,7 @@ function formatStmt(stmt: Stmt, indent: string): string {
       const methods = braces(stmt.methods, indent, formatFunction);
       return `class ${stmt.name.lexeme}${heir} ${methods}`;
     }
+    // Stryker disable next-line ConditionalExpression: the switch is exhaustive
     /* v8 ignore next -- the switch is exhaustive */
     default:
       return assertNever(stmt);

@@ -185,6 +185,7 @@ class Compiler {
       case 'class':
         this.classDeclaration(stmt);
         return;
+      // Stryker disable next-line ConditionalExpression: the switch is exhaustive
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(stmt);
@@ -395,6 +396,7 @@ class Compiler {
       case 'super':
         this.superMethod(expr);
         return;
+      // Stryker disable next-line ConditionalExpression: the switch is exhaustive
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(expr);
