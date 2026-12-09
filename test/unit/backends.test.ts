@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Interpreter } from '../../src/interpreter/interpreter';
-import { BACKENDS } from '../../src/run';
+import { BACKENDS, run } from '../../src/run';
 import { runText } from '../support/run-text';
 import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 import { VM } from '../../src/vm/vm';
@@ -776,6 +776,50 @@ describe.each(BACKENDS)('%s: call errors', (backend) => {
       errors: ['Operand must be a number.\n[line 1]'],
       exitCode: 70,
     });
+  });
+});
+
+describe.each(BACKENDS)('%s: errors of the output function', (backend) => {
+  const places = [
+    ['at the top level', 'print "total";'],
+    ['in a function', 'fun report() { print "total"; } report();'],
+    [
+      'in a method',
+      'class Report { show() { print "total"; } } Report().show();',
+    ],
+  ];
+  const failures: [string, Error][] = [
+    ['an Error', new Error('disk is full')],
+    ['a RangeError', new RangeError('too many lines')],
+    ['a TypeError', new TypeError('stream is closed')],
+  ];
+
+  describe.each(places)('thrown %s', (_, source) => {
+    it.each(failures)('reaches the caller: %s', (_, failure) => {
+      const output = () => {
+        throw failure;
+      };
+      let thrown: unknown;
+
+      try {
+        run(source, { backend, output });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBe(failure);
+    });
+  });
+
+  it('does not report its RangeError in a call as a stack overflow', () => {
+    const failure = new RangeError('printer is out of paper');
+    const output = () => {
+      throw failure;
+    };
+
+    expect(() =>
+      run('fun report() { print "total"; }\nreport();', { backend, output }),
+    ).toThrow(failure);
   });
 });
 
