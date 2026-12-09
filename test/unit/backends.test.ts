@@ -780,6 +780,37 @@ describe.each(BACKENDS)('%s: call errors', (backend) => {
 });
 
 describe.each(BACKENDS)('%s: errors of the output function', (backend) => {
+  const places = [
+    ['at the top level', 'print "total";'],
+    ['in a function', 'fun report() { print "total"; } report();'],
+    [
+      'in a method',
+      'class Report { show() { print "total"; } } Report().show();',
+    ],
+  ];
+  const failures: [string, Error][] = [
+    ['an Error', new Error('disk is full')],
+    ['a RangeError', new RangeError('too many lines')],
+    ['a TypeError', new TypeError('stream is closed')],
+  ];
+
+  describe.each(places)('thrown %s', (_, source) => {
+    it.each(failures)('reaches the caller: %s', (_, failure) => {
+      const output = () => {
+        throw failure;
+      };
+      let thrown: unknown;
+
+      try {
+        run(source, { backend, output });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBe(failure);
+    });
+  });
+
   it('does not report its RangeError in a call as a stack overflow', () => {
     const failure = new RangeError('printer is out of paper');
     const output = () => {
