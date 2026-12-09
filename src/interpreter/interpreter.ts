@@ -55,6 +55,14 @@ import {
 } from './callable';
 import { LoxClass, LoxInstance } from './lox-class';
 
+class OutputFailure {
+  readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    this.cause = cause;
+  }
+}
+
 export class Interpreter {
   private readonly output: Output;
   private readonly maxCallDepth: number;
@@ -90,6 +98,9 @@ export class Interpreter {
       if (error instanceof RuntimeError) {
         return error;
       }
+      if (error instanceof OutputFailure) {
+        throw error.cause;
+      }
       throw error;
     }
   }
@@ -100,7 +111,7 @@ export class Interpreter {
         this.evaluate(stmt.expression);
         return;
       case 'print':
-        this.output(stringify(this.evaluate(stmt.expression)));
+        this.print(stringify(this.evaluate(stmt.expression)));
         return;
       case 'var': {
         const value =
@@ -164,6 +175,14 @@ export class Interpreter {
       /* v8 ignore next -- the switch is exhaustive */
       default:
         return assertNever(stmt);
+    }
+  }
+
+  private print(text: string): void {
+    try {
+      this.output(text);
+    } catch (error) {
+      throw new OutputFailure(error);
     }
   }
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Interpreter } from '../../src/interpreter/interpreter';
-import { BACKENDS } from '../../src/run';
+import { BACKENDS, run } from '../../src/run';
 import { runText } from '../support/run-text';
 import { MAX_NESTING, MAX_TREE_HEIGHT } from '../../src/syntax/parser';
 import { VM } from '../../src/vm/vm';
@@ -776,6 +776,19 @@ describe.each(BACKENDS)('%s: call errors', (backend) => {
       errors: ['Operand must be a number.\n[line 1]'],
       exitCode: 70,
     });
+  });
+});
+
+describe.each(BACKENDS)('%s: errors of the output function', (backend) => {
+  it('does not report its RangeError in a call as a stack overflow', () => {
+    const failure = new RangeError('printer is out of paper');
+    const output = () => {
+      throw failure;
+    };
+
+    expect(() =>
+      run('fun report() { print "total"; }\nreport();', { backend, output }),
+    ).toThrow(failure);
   });
 });
 
