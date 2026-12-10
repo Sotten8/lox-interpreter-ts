@@ -126,13 +126,13 @@ function newFunctionState(
   };
 }
 
-function findLocal(state: FunctionState, name: string): number {
+function findLocal(state: FunctionState, name: string): number | null {
   for (let slot = state.locals.length - 1; slot >= 0; slot--) {
     if (state.locals[slot]?.name === name) {
       return slot;
     }
   }
-  return -1;
+  return null;
 }
 
 class Compiler {
@@ -430,34 +430,33 @@ class Compiler {
   private namedVariable(name: Token, codes: VariableCodes): void {
     this.line = name.line;
     const slot = findLocal(this.fn, name.lexeme);
-    if (slot !== -1) {
+    if (slot !== null) {
       this.emit(codes.local, slot);
       return;
     }
     const upvalue = this.resolveUpvalue(this.fn, name);
-    if (upvalue !== -1) {
+    if (upvalue !== null) {
       this.emit(codes.upvalue, upvalue);
       return;
     }
     this.emit(codes.global, this.nameConstant(name));
   }
 
-  private resolveUpvalue(state: FunctionState, name: Token): number {
+  private resolveUpvalue(state: FunctionState, name: Token): number | null {
     const enclosing = state.enclosing;
     if (enclosing === null) {
-      return -1;
+      return null;
     }
     const slot = findLocal(enclosing, name.lexeme);
-    const local = enclosing.locals[slot];
-    if (local !== undefined) {
-      local.isCaptured = true;
+    if (slot !== null) {
+      (enclosing.locals[slot] as Local).isCaptured = true;
       return this.addUpvalue(state, { index: slot, isLocal: true }, name);
     }
     const outer = this.resolveUpvalue(enclosing, name);
-    if (outer !== -1) {
+    if (outer !== null) {
       return this.addUpvalue(state, { index: outer, isLocal: false }, name);
     }
-    return -1;
+    return null;
   }
 
   private addUpvalue(
