@@ -76,6 +76,9 @@ export class VM {
       this.run(chunk);
       return null;
     } catch (error) {
+      this.closeUpvalues(0);
+      this.stack.length = 0;
+      this.frames.length = 0;
       if (error instanceof RuntimeError) {
         return error;
       }

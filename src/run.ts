@@ -108,6 +108,12 @@ function checkMaxCallDepth(depth: number | undefined): void {
   }
 }
 
+function checkBackend(backend: Backend | undefined): void {
+  if (backend !== undefined && !BACKENDS.includes(backend)) {
+    throw new RangeError(`backend must be 'tree' or 'vm', got '${backend}'.`);
+  }
+}
+
 function scanAndParse(source: string): ParseResult {
   const scanned = scan(source);
   const parsed = parse(scanned.tokens);
@@ -133,6 +139,7 @@ export function printAst(source: string): PrintAstResult {
 
 export function run(source: string, options: RunOptions = {}): RunResult {
   checkMaxCallDepth(options.maxCallDepth);
+  checkBackend(options.backend);
   const parsed = scanAndParse(source);
 
   if (parsed.errors.length > 0) {

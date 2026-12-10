@@ -2,6 +2,7 @@ import type { Token } from '../syntax/token';
 
 export interface CompileError {
   readonly line: number;
+  /** Counted from 1 in UTF-16 code units, so an emoji can take two columns. */
   readonly column: number;
   /** Where the error is, as "at 'x'" or "at end"; empty when it has no place. */
   readonly where: string;
