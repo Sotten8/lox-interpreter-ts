@@ -96,7 +96,6 @@ interface VariableCodes {
 
 interface Local {
   readonly name: string;
-  isCaptured: boolean;
 }
 
 type FunctionKind = 'function' | 'method' | 'initializer';
@@ -106,6 +105,7 @@ interface FunctionState {
   readonly isInitializer: boolean;
   readonly chunk: Chunk;
   readonly locals: Local[];
+  readonly captured: Set<number>;
   readonly upvalues: UpvalueDescriptor[];
   scopeDepth: number;
 }
@@ -120,7 +120,8 @@ function newFunctionState(
     enclosing,
     isInitializer,
     chunk: new Chunk(),
-    locals: slotNames.map((name) => ({ name, isCaptured: false })),
+    locals: slotNames.map((name) => ({ name })),
+    captured: new Set(),
     upvalues: [],
     scopeDepth,
   };
@@ -241,7 +242,7 @@ class Compiler {
     if (this.fn.locals.length >= MAX_LOCALS) {
       throw new LimitError(token, 'Too many local variables in function.');
     }
-    this.fn.locals.push({ name, isCaptured: false });
+    this.fn.locals.push({ name });
   }
 
   private defineGlobal(name: Token): void {
@@ -340,10 +341,11 @@ class Compiler {
     this.fn.scopeDepth++;
     body();
     this.fn.scopeDepth--;
-    while (this.fn.locals.length > outerLocals) {
-      const local = this.fn.locals.pop();
-      this.emit(local?.isCaptured ? OpCode.CloseUpvalue : OpCode.Pop);
+    for (let slot = this.fn.locals.length - 1; slot >= outerLocals; slot--) {
+      const captured = this.fn.captured.delete(slot);
+      this.emit(captured ? OpCode.CloseUpvalue : OpCode.Pop);
     }
+    this.fn.locals.splice(outerLocals);
   }
 
   private expression(expr: Expr): void {
@@ -457,7 +459,7 @@ class Compiler {
     }
     const slot = findLocal(enclosing, name);
     if (slot !== null) {
-      (enclosing.locals[slot] as Local).isCaptured = true;
+      enclosing.captured.add(slot);
       return this.addUpvalue(state, { index: slot, isLocal: true }, token);
     }
     const outer = this.resolveUpvalue(enclosing, name, token);
