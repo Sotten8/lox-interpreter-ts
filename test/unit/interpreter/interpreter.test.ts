@@ -9,6 +9,7 @@ import { Interpreter } from '../../../src/interpreter/interpreter';
 import { LoxClass, LoxInstance } from '../../../src/interpreter/lox-class';
 import type { LoxValue } from '../../../src/runtime/values';
 import { parse } from '../../../src/syntax/parser';
+import { SUPER_NAME, THIS_NAME } from '../../../src/syntax/reserved-names';
 import { scan } from '../../../src/syntax/scanner';
 
 interface Execution {
@@ -1294,9 +1295,9 @@ describe('interpret: values stored under super and this', () => {
       throw new Error('Expected a super expression.');
     }
     const outer = new Environment();
-    outer.define('super', superclass);
+    outer.define(SUPER_NAME, superclass);
     const inner = new Environment(outer);
-    inner.define('this', object);
+    inner.define(THIS_NAME, object);
     const interpreter = new Interpreter(() => {});
     interpreter.interpret([], new Map([[statement.expression, 1]]));
     interpreter.executeBlock(statements, inner);

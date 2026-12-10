@@ -174,6 +174,26 @@ describe('compiler limits: upvalues', () => {
       "[line 6] Error at 'a200': Too many closure variables in function.",
     ]);
   });
+
+  it('reports the instance that super needs at the word super', () => {
+    const source = `
+    class Base {}
+    fun outer() {
+      ${locals('a', 200)}
+      fun middle() {
+        ${locals('b', 56)}
+        class Child < Base {
+          run() {
+            fun inner() { ${reads('a', 200)} ${reads('b', 56)} super.run; }
+          }
+        }
+      }
+    }`;
+
+    expect(errorsOf(source)).toEqual([
+      "[line 9] Error at 'super': Too many closure variables in function.",
+    ]);
+  });
 });
 
 describe('compiler limits: jumps', () => {
