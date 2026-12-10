@@ -186,6 +186,35 @@ describe('main: --ast', () => {
   );
 });
 
+describe.skipIf(process.platform !== 'linux')('main: terminal', () => {
+  it(
+    'writes the output and the runtime error to it',
+    () => {
+      const path = scriptWith('print "привіт, термінал";\nprint -"z";');
+      const command = [process.execPath, ...mainArguments, path]
+        .map((part) => `'${part}'`)
+        .join(' ');
+
+      const { status, stdout } = spawnSync(
+        'script',
+        ['--quiet', '--return', '--command', command, '/dev/null'],
+        {
+          cwd: projectRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: TIMEOUT,
+        },
+      );
+
+      expect({ status, stdout }).toEqual({
+        status: 70,
+        stdout: 'привіт, термінал\r\nOperand must be a number.\r\n[line 2]\r\n',
+      });
+    },
+    TIMEOUT,
+  );
+});
+
 describe('main: output of a program that does not end', () => {
   it(
     'keeps writing output while the program runs',
