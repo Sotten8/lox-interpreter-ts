@@ -59,7 +59,7 @@ class Parser {
   private readonly tokens: readonly Token[];
   private readonly errors: CompileError[] = [];
   private current = 0;
-  private depth = 0;
+  private nesting = 0;
 
   constructor(tokens: readonly Token[]) {
     this.tokens = tokens;
@@ -435,15 +435,15 @@ class Parser {
   }
 
   private nested<T>(parse: () => T): T {
-    if (this.depth >= MAX_NESTING) {
+    if (this.nesting >= MAX_NESTING) {
       this.errors.push(compileErrorAt(this.peek(), 'Too much nesting.'));
       throw new NestingError();
     }
-    this.depth++;
+    this.nesting++;
     try {
       return parse();
     } finally {
-      this.depth--;
+      this.nesting--;
     }
   }
 

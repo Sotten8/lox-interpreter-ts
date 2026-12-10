@@ -126,13 +126,13 @@ function newFunctionState(
   };
 }
 
-function findLocal(state: FunctionState, name: string): number {
+function findLocal(state: FunctionState, name: string): number | null {
   for (let slot = state.locals.length - 1; slot >= 0; slot--) {
     if (state.locals[slot]?.name === name) {
       return slot;
     }
   }
-  return -1;
+  return null;
 }
 
 class Compiler {
@@ -392,7 +392,7 @@ class Compiler {
         this.setProperty(expr);
         return;
       case 'this':
-        this.namedVariable(expr.keyword, GET_CODES);
+        this.namedVariable(expr.keyword, GET_CODES, THIS_NAME);
         return;
       case 'super':
         this.superMethod(expr);
@@ -405,8 +405,8 @@ class Compiler {
   }
 
   private superMethod(expr: SuperExpr): void {
-    this.namedVariable({ ...expr.keyword, lexeme: THIS_NAME }, GET_CODES);
-    this.namedVariable(expr.keyword, GET_CODES);
+    this.namedVariable(expr.keyword, GET_CODES, THIS_NAME);
+    this.namedVariable(expr.keyword, GET_CODES, SUPER_NAME);
     this.line = expr.method.line;
     this.emit(OpCode.GetSuper, this.nameConstant(expr.method));
   }
@@ -427,37 +427,44 @@ class Compiler {
     this.patchJump(endJump, expr.operator);
   }
 
-  private namedVariable(name: Token, codes: VariableCodes): void {
-    this.line = name.line;
-    const slot = findLocal(this.fn, name.lexeme);
-    if (slot !== -1) {
+  private namedVariable(
+    token: Token,
+    codes: VariableCodes,
+    name: string = token.lexeme,
+  ): void {
+    this.line = token.line;
+    const slot = findLocal(this.fn, name);
+    if (slot !== null) {
       this.emit(codes.local, slot);
       return;
     }
-    const upvalue = this.resolveUpvalue(this.fn, name);
-    if (upvalue !== -1) {
+    const upvalue = this.resolveUpvalue(this.fn, name, token);
+    if (upvalue !== null) {
       this.emit(codes.upvalue, upvalue);
       return;
     }
-    this.emit(codes.global, this.nameConstant(name));
+    this.emit(codes.global, this.nameConstant(token));
   }
 
-  private resolveUpvalue(state: FunctionState, name: Token): number {
+  private resolveUpvalue(
+    state: FunctionState,
+    name: string,
+    token: Token,
+  ): number | null {
     const enclosing = state.enclosing;
     if (enclosing === null) {
-      return -1;
+      return null;
     }
-    const slot = findLocal(enclosing, name.lexeme);
-    const local = enclosing.locals[slot];
-    if (local !== undefined) {
-      local.isCaptured = true;
-      return this.addUpvalue(state, { index: slot, isLocal: true }, name);
+    const slot = findLocal(enclosing, name);
+    if (slot !== null) {
+      (enclosing.locals[slot] as Local).isCaptured = true;
+      return this.addUpvalue(state, { index: slot, isLocal: true }, token);
     }
-    const outer = this.resolveUpvalue(enclosing, name);
-    if (outer !== -1) {
-      return this.addUpvalue(state, { index: outer, isLocal: false }, name);
+    const outer = this.resolveUpvalue(enclosing, name, token);
+    if (outer !== null) {
+      return this.addUpvalue(state, { index: outer, isLocal: false }, token);
     }
-    return -1;
+    return null;
   }
 
   private addUpvalue(

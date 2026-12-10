@@ -181,16 +181,20 @@ export class VM {
           this.stack[this.readSlot(chunk, ip++, base)] = this.peek();
           break;
         case 23 satisfies OpCode.Jump:
-          ip = this.readTarget(chunk, ip);
+          ip = this.operand(chunk, ip, 'jump target');
           break;
         case 24 satisfies OpCode.JumpIfFalse:
-          ip = isTruthy(this.peek()) ? ip + 1 : this.readTarget(chunk, ip);
+          ip = isTruthy(this.peek())
+            ? ip + 1
+            : this.operand(chunk, ip, 'jump target');
           break;
         case 25 satisfies OpCode.JumpIfTrue:
-          ip = isTruthy(this.peek()) ? this.readTarget(chunk, ip) : ip + 1;
+          ip = isTruthy(this.peek())
+            ? this.operand(chunk, ip, 'jump target')
+            : ip + 1;
           break;
         case 26 satisfies OpCode.Call: {
-          const argCount = this.readArgCount(chunk, ip++);
+          const argCount = this.operand(chunk, ip++, 'argument count');
           const callee = this.prepareCall(argCount, chunk.lineAt(offset));
           if (callee !== null) {
             this.frames.push({ chunk, ip, base, upvalues });
@@ -213,12 +217,15 @@ export class VM {
         }
         case 28 satisfies OpCode.GetUpvalue:
           this.stack.push(
-            this.upvalueAt(upvalues, this.readUpvalueIndex(chunk, ip++)).value,
+            this.upvalueAt(upvalues, this.operand(chunk, ip++, 'upvalue index'))
+              .value,
           );
           break;
         case 29 satisfies OpCode.SetUpvalue:
-          this.upvalueAt(upvalues, this.readUpvalueIndex(chunk, ip++)).value =
-            this.peek();
+          this.upvalueAt(
+            upvalues,
+            this.operand(chunk, ip++, 'upvalue index'),
+          ).value = this.peek();
           break;
         case 30 satisfies OpCode.CloseUpvalue:
           this.closeUpvalues(this.stack.length - 1);
@@ -451,28 +458,12 @@ export class VM {
     return compiled;
   }
 
-  private readUpvalueIndex(chunk: Chunk, offset: number): number {
-    const index = chunk.code[offset];
-    if (index === undefined) {
-      throw new Error(`VM bug: no upvalue index at offset ${offset}.`);
+  private operand(chunk: Chunk, offset: number, what: string): number {
+    const value = chunk.code[offset];
+    if (value === undefined) {
+      throw new Error(`VM bug: no ${what} at offset ${offset}.`);
     }
-    return index;
-  }
-
-  private readArgCount(chunk: Chunk, offset: number): number {
-    const count = chunk.code[offset];
-    if (count === undefined) {
-      throw new Error(`VM bug: no argument count at offset ${offset}.`);
-    }
-    return count;
-  }
-
-  private readTarget(chunk: Chunk, offset: number): number {
-    const target = chunk.code[offset];
-    if (target === undefined) {
-      throw new Error(`VM bug: no jump target at offset ${offset}.`);
-    }
-    return target;
+    return value;
   }
 
   private peek(): LoxValue {
