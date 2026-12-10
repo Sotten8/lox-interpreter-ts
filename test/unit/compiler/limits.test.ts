@@ -118,6 +118,17 @@ describe('compiler limits: local variables', () => {
     );
   });
 
+  const subclassAfter = (count: number): string =>
+    `class Base {} fun f() { ${locals('v', count)} class Child < Base {} }`;
+
+  it('accepts a subclass whose hidden super is the last local', () => {
+    expect(errorsOf(subclassAfter(253))).toEqual([]);
+  });
+
+  it('rejects a subclass whose hidden super is one local too many', () => {
+    expect(errorsOf(subclassAfter(254))).toEqual(tooMany('Base'));
+  });
+
   it('frees the locals of a finished block', () => {
     const source = `fun f() { { ${locals('a', 200)} } { ${locals('b', 200)} } }`;
 
@@ -146,6 +157,21 @@ describe('compiler limits: upvalues', () => {
   it('rejects the 257th captured variable', () => {
     expect(errorsOf(capturing('b56;'))).toEqual([
       "[line 6] Error at 'b56': Too many closure variables in function.",
+    ]);
+  });
+
+  it('rejects a 257th variable that comes through the middle function', () => {
+    const source = `
+    fun outer() {
+      ${locals('a', 201)}
+      fun middle() {
+        ${locals('b', 56)}
+        fun inner() { ${reads('b', 56)} ${reads('a', 201)} }
+      }
+    }`;
+
+    expect(errorsOf(source)).toEqual([
+      "[line 6] Error at 'a200': Too many closure variables in function.",
     ]);
   });
 });
