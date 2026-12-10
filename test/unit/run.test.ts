@@ -276,6 +276,29 @@ describe('run: invalid call depth limit', () => {
   });
 });
 
+describe('run: unknown backend', () => {
+  it.each(['jit', 'VM', 'toString', 'constructor', ''])(
+    'rejects %j',
+    (name) => {
+      expect(() => runText('print 1;', { backend: name as never })).toThrow(
+        `backend must be 'tree' or 'vm', got '${name}'.`,
+      );
+    },
+  );
+
+  it('throws a RangeError', () => {
+    expect(() => runText('print 1;', { backend: 'jit' as never })).toThrow(
+      RangeError,
+    );
+  });
+
+  it('rejects the backend before it reads the program', () => {
+    expect(() => runText('print ;', { backend: 'jit' as never })).toThrow(
+      RangeError,
+    );
+  });
+});
+
 describe.each(BACKENDS)('run: call depth on %s', (backend) => {
   const recursion = (depth: number): string =>
     `fun f(n) { if (n > 0) f(n - 1); } f(${depth});`;
