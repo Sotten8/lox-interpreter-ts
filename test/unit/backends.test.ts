@@ -890,6 +890,28 @@ describe.each(BACKENDS)('%s: runtime errors', (backend) => {
     },
   );
 
+  const objects = ['task', 'Crate', 'Crate()'];
+  const bothSides = (operator: string, message: string) =>
+    objects.flatMap((object) => [
+      [`${object} ${operator} 4`, message],
+      [`4 ${operator} ${object}`, message],
+    ]);
+
+  it.each([
+    ...numericOperators.flatMap((operator) =>
+      bothSides(operator, 'Operands must be numbers.'),
+    ),
+    ...bothSides('+', 'Operands must be two numbers or two strings.'),
+    ...objects.map((object) => [`-${object}`, 'Operand must be a number.']),
+  ])('rejects an object in %s', (expression, message) => {
+    expectRuntimeError(
+      backend,
+      `fun task() {} class Crate {}\nprint ${expression};`,
+      2,
+      message,
+    );
+  });
+
   it.each([
     ['a binary operator', 'print 1\n+ nil;', 2],
     ['a unary operator', 'print\n-\n"x";', 2],
