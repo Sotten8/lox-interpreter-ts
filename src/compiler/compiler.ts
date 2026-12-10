@@ -60,6 +60,7 @@ export interface CompileResult {
   readonly errors: readonly CompileError[];
 }
 
+/** Correct only for statements that `resolve` accepted without errors. */
 export function compile(statements: readonly Stmt[]): CompileResult {
   return new Compiler().compile(statements);
 }
