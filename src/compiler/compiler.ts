@@ -98,7 +98,7 @@ type FunctionKind = 'function' | 'method' | 'initializer';
 
 interface FunctionState {
   readonly enclosing: FunctionState | null;
-  readonly isInitializer: boolean;
+  readonly kind: FunctionKind | undefined;
   readonly chunk: Chunk;
   readonly locals: string[];
   readonly captured: Set<number>;
@@ -110,11 +110,11 @@ function newFunctionState(
   enclosing: FunctionState | null,
   slotNames: readonly string[],
   scopeDepth: number,
-  isInitializer: boolean,
+  kind?: FunctionKind,
 ): FunctionState {
   return {
     enclosing,
-    isInitializer,
+    kind,
     chunk: new Chunk(),
     locals: [...slotNames],
     captured: new Set(),
@@ -129,7 +129,7 @@ function findLocal(state: FunctionState, name: string): number | null {
 }
 
 class Compiler {
-  private fn = newFunctionState(null, [], 0, false);
+  private fn = newFunctionState(null, [], 0);
   private line = 1;
 
   compile(statements: readonly Stmt[]): CompileResult {
@@ -259,7 +259,7 @@ class Compiler {
       kind === 'function' ? CALLEE_SLOT : THIS_NAME,
       ...stmt.params.map((param) => param.lexeme),
     ];
-    this.fn = newFunctionState(enclosing, slotNames, 1, kind === 'initializer');
+    this.fn = newFunctionState(enclosing, slotNames, 1, kind);
     for (const statement of stmt.body) {
       this.statement(statement);
     }
@@ -277,7 +277,7 @@ class Compiler {
   private returnStatement(value: Expr | null): void {
     if (value !== null) {
       this.expression(value);
-    } else if (this.fn.isInitializer) {
+    } else if (this.fn.kind === 'initializer') {
       this.emit(OpCode.GetLocal, 0);
     } else {
       this.emit(OpCode.Nil);
