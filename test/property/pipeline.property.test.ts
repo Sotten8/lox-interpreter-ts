@@ -104,6 +104,11 @@ describe('generated source texts', () => {
     ['recursion through `init`', /class R \{ init\(\) \{ R\(\); \} \}/, 70],
     ['loops that finish', /for \(var k/, 0],
     ['long programs that run', /^[^]{2000,}$/, 0],
+    [
+      'long chains that run',
+      /( - 1){100}|( or false){100}|(\(\)){100}|( else if \(false\) \{\}){100}/,
+      0,
+    ],
   ])(
     'include %s',
     (_, pattern, exitCode) => {

@@ -17,6 +17,26 @@ describe.each(BACKENDS)('%s: recursion past any real limit', (backend) => {
   });
 });
 
+describe('run: recursion with a tall body', () => {
+  const source = `fun total(n) { if (n == 0) return 0; return total(n - 1)${' + n'.repeat(400)}; }\nprint total(60);`;
+
+  it('runs out of stack on the tree-walker below the call limit', () => {
+    expect(runText(source, { backend: 'tree' })).toEqual({
+      output: [],
+      errors: ['Stack overflow.\n[line 1]'],
+      exitCode: 70,
+    });
+  });
+
+  it('runs to the end on the VM', () => {
+    expect(runText(source, { backend: 'vm' })).toEqual({
+      output: ['732000'],
+      errors: [],
+      exitCode: 0,
+    });
+  });
+});
+
 describe('run: size of the VM stack', () => {
   const locals = Array.from({ length: 200 }, (_, i) => `var v${i};`).join('');
   const descend = (depth: number) =>

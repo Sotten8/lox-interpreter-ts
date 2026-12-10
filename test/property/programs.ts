@@ -1,4 +1,5 @@
 import fc from 'fast-check';
+import { DEFAULT_MAX_CALL_DEPTH } from '../../src/runtime/limits';
 import { recipes } from './recipes';
 import { writeProgram } from './writer';
 
@@ -8,9 +9,21 @@ const statements = fc.array(recipes.stmt, {
   size: 'max',
 });
 
-export const program: fc.Arbitrary<string> = statements.map((list) =>
-  writeProgram(list),
+const wideBody = fc
+  .integer({ min: 20, max: 100 })
+  .map(
+    (terms) =>
+      `{\nfun wide(n) { return n${' + n'.repeat(terms)}; }\nprint wide(${terms});\n}`,
+  );
+
+const sometimesWide = fc.oneof(
+  { arbitrary: fc.constant(''), weight: 4 },
+  { arbitrary: wideBody, weight: 1 },
 );
+
+export const program: fc.Arbitrary<string> = fc
+  .tuple(statements, sometimesWide, fc.nat(8))
+  .map(([list, wide, position]) => writeProgram(list, wide, position));
 
 const FAILURES = [
   'print 1 + "x";',
@@ -53,16 +66,45 @@ const RECURSIONS = {
     `fun even(n) {\nif (n == 0) return true;\nreturn odd(n - 1);\n}\nfun odd(n) {\nif (n == 0) return false;\nreturn even(n - 1);\n}\nprint even(${depth});`,
 } as const;
 
-export const recursion: fc.Arbitrary<{ source: string; maxCallDepth: number }> =
-  fc
-    .record({
+const tallSum = (depth: number, terms: number): string =>
+  `fun total(n) {\nif (n == 0) return 0;\nreturn total(n - 1)${' + n'.repeat(terms)};\n}\nprint total(${depth});`;
+
+const shape = fc.oneof(
+  {
+    arbitrary: fc.record({
       kind: fc.constantFrom(
         ...(Object.keys(RECURSIONS) as (keyof typeof RECURSIONS)[]),
       ),
-      depth: fc.nat(12),
-      maxCallDepth: fc.integer({ min: 1, max: 12 }),
-    })
-    .map(({ kind, depth, maxCallDepth }) => ({
-      source: RECURSIONS[kind](depth),
-      maxCallDepth,
-    }));
+      terms: fc.constant(0),
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({
+      kind: fc.constant('sum' as const),
+      terms: fc.integer({ min: 0, max: 100 }),
+    }),
+    weight: 1,
+  },
+);
+
+export interface Recursion {
+  readonly source: string;
+  readonly maxCallDepth: number;
+  readonly terms: number;
+}
+
+export const recursion: fc.Arbitrary<Recursion> = fc
+  .record({
+    shape,
+    depth: fc.oneof(fc.nat(12), fc.integer({ min: 0, max: 210 })),
+    maxCallDepth: fc.oneof(
+      fc.integer({ min: 1, max: 12 }),
+      fc.constant(DEFAULT_MAX_CALL_DEPTH),
+    ),
+  })
+  .map(({ shape: { kind, terms }, depth, maxCallDepth }) => ({
+    source: kind === 'sum' ? tallSum(depth, terms) : RECURSIONS[kind](depth),
+    maxCallDepth,
+    terms,
+  }));
