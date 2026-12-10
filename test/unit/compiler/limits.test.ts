@@ -159,6 +159,21 @@ describe('compiler limits: upvalues', () => {
       "[line 6] Error at 'b56': Too many closure variables in function.",
     ]);
   });
+
+  it('rejects a 257th variable that comes through the middle function', () => {
+    const source = `
+    fun outer() {
+      ${locals('a', 201)}
+      fun middle() {
+        ${locals('b', 56)}
+        fun inner() { ${reads('b', 56)} ${reads('a', 201)} }
+      }
+    }`;
+
+    expect(errorsOf(source)).toEqual([
+      "[line 6] Error at 'a200': Too many closure variables in function.",
+    ]);
+  });
 });
 
 describe('compiler limits: jumps', () => {
