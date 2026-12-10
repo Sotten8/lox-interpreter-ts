@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { run, type Backend, type RunOptions } from '../../src/run';
-import { failingProgram, program, recursion } from './programs';
+import { failingProgram, program, recursion, type Recursion } from './programs';
 
 const TIMEOUT = 60000;
 
@@ -23,6 +23,18 @@ const agree = (source: string, options?: RunOptions): void => {
   expect(outcome(source, 'vm', options)).toEqual(
     outcome(source, 'tree', options),
   );
+};
+
+const SHORT_BODY_TERMS = 5;
+
+const compare = ({ source, maxCallDepth, terms }: Recursion) => {
+  const tree = outcome(source, 'tree', { maxCallDepth });
+  const vm = outcome(source, 'vm', { maxCallDepth });
+  const treeStoppedEarly =
+    terms > SHORT_BODY_TERMS &&
+    tree.result.exitCode === 70 &&
+    vm.result.exitCode === 0;
+  return { tree, vm, treeStoppedEarly };
 };
 
 describe('tree-walker against VM', () => {
@@ -52,11 +64,47 @@ describe('tree-walker against VM', () => {
     'agrees on where recursion reaches the call depth limit',
     () => {
       fc.assert(
-        fc.property(recursion, ({ source, maxCallDepth }) =>
-          agree(source, { maxCallDepth }),
-        ),
+        fc.property(recursion, (sample) => {
+          const { tree, vm, treeStoppedEarly } = compare(sample);
+
+          if (treeStoppedEarly) {
+            expect(tree.result.errors).toEqual([
+              { line: 3, message: 'Stack overflow.' },
+            ]);
+          } else {
+            expect(vm).toEqual(tree);
+          }
+        }),
         { numRuns: 300 },
       );
+    },
+    TIMEOUT,
+  );
+});
+
+describe('generated recursion', () => {
+  const sample = () => fc.sample(recursion, 300);
+
+  it(
+    'reaches the default call depth limit',
+    () => {
+      const overLimit = sample().filter(
+        ({ source, maxCallDepth }) =>
+          maxCallDepth === 200 &&
+          run(source, { backend: 'vm', maxCallDepth }).exitCode === 70,
+      );
+
+      expect(overLimit).not.toEqual([]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'has bodies tall enough to stop the tree-walker early',
+    () => {
+      const early = sample().filter((item) => compare(item).treeStoppedEarly);
+
+      expect(early).not.toEqual([]);
     },
     TIMEOUT,
   );
@@ -99,6 +147,7 @@ describe('generated programs', () => {
     ['inheritance', /^class C_\d+ < C_/m],
     ['bound methods', /var bound_/],
     ['early returns', /\) return /],
+    ['functions with a wide body', /return n( \+ n){20}/],
   ])('contain %s', (_, pattern) => {
     expect(shareOf(sample(), (source) => pattern.test(source))).toBeGreaterThan(
       0.02,
