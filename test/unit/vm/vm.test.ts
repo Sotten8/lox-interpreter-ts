@@ -6,7 +6,10 @@ import {
   type UpvalueDescriptor,
 } from '../../../src/bytecode/chunk';
 import type { RuntimeError } from '../../../src/common/errors';
+import { compile } from '../../../src/compiler/compiler';
 import type { LoxValue } from '../../../src/runtime/values';
+import { parse } from '../../../src/syntax/parser';
+import { scan } from '../../../src/syntax/scanner';
 import { Closure } from '../../../src/vm/closure';
 import { VM } from '../../../src/vm/vm';
 import { VmClass, VmInstance } from '../../../src/vm/vm-class';
@@ -243,6 +246,47 @@ describe('vm: global variables', () => {
     vm.interpret(assign);
 
     expect(vm.interpret(read)?.message).toBe("Undefined variable 'ghost'.");
+  });
+});
+
+describe('vm: a second program after a runtime error', () => {
+  const compiled = (source: string): Chunk =>
+    compile(parse(scan(source).tokens).statements).chunk;
+
+  const printedBySecond = (first: string, second: string): string[] => {
+    const lines: string[] = [];
+    const vm = new VM((line) => lines.push(line), 3);
+
+    expect(vm.interpret(compiled(first))).not.toBeNull();
+    expect(vm.interpret(compiled(second))).toBeNull();
+    return lines;
+  };
+
+  it('starts with an empty stack', () => {
+    const lines = printedBySecond(
+      'fun fail() { var left = 1; return left + nil; } fail();',
+      '{ var fresh = 7; print fresh; }',
+    );
+
+    expect(lines).toEqual(['7']);
+  });
+
+  it('forgets the calls that did not return', () => {
+    const lines = printedBySecond(
+      'fun forever() { forever(); } forever();',
+      'fun down(n) { if (n > 0) down(n - 1); } down(2); print "done";',
+    );
+
+    expect(lines).toEqual(['done']);
+  });
+
+  it('keeps a variable that a closure captured before the error', () => {
+    const lines = printedBySecond(
+      'var saved; fun make() { var kept = "kept"; fun read() { return kept; } saved = read; nil(); } make();',
+      '{ var a = "a"; var b = "b"; print saved(); }',
+    );
+
+    expect(lines).toEqual(['kept']);
   });
 });
 
