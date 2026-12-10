@@ -94,17 +94,13 @@ interface VariableCodes {
   readonly global: OpCode;
 }
 
-interface Local {
-  readonly name: string;
-}
-
 type FunctionKind = 'function' | 'method' | 'initializer';
 
 interface FunctionState {
   readonly enclosing: FunctionState | null;
   readonly isInitializer: boolean;
   readonly chunk: Chunk;
-  readonly locals: Local[];
+  readonly locals: string[];
   readonly captured: Set<number>;
   readonly upvalues: UpvalueDescriptor[];
   scopeDepth: number;
@@ -120,7 +116,7 @@ function newFunctionState(
     enclosing,
     isInitializer,
     chunk: new Chunk(),
-    locals: slotNames.map((name) => ({ name })),
+    locals: [...slotNames],
     captured: new Set(),
     upvalues: [],
     scopeDepth,
@@ -128,12 +124,8 @@ function newFunctionState(
 }
 
 function findLocal(state: FunctionState, name: string): number | null {
-  for (let slot = state.locals.length - 1; slot >= 0; slot--) {
-    if (state.locals[slot]?.name === name) {
-      return slot;
-    }
-  }
-  return null;
+  const slot = state.locals.lastIndexOf(name);
+  return slot === -1 ? null : slot;
 }
 
 class Compiler {
@@ -242,7 +234,7 @@ class Compiler {
     if (this.fn.locals.length >= MAX_LOCALS) {
       throw new LimitError(token, 'Too many local variables in function.');
     }
-    this.fn.locals.push({ name });
+    this.fn.locals.push(name);
   }
 
   private defineGlobal(name: Token): void {
