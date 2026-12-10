@@ -6,22 +6,45 @@ import { describe, expect, it } from 'vitest';
 const SOURCE_ROOT = fileURLToPath(new URL('../../../src', import.meta.url));
 const SHARED_FOLDERS = ['common', 'runtime'];
 
-const runtimeFiles = readdirSync(resolve(SOURCE_ROOT, 'runtime'), {
-  recursive: true,
-  encoding: 'utf8',
-}).filter((name) => name.endsWith('.ts'));
+const FORBIDDEN_IMPORTS: [string, string[]][] = [
+  ['syntax', ['resolver', 'interpreter', 'bytecode', 'compiler', 'vm']],
+  ['resolver', ['interpreter', 'bytecode', 'compiler', 'vm']],
+  ['interpreter', ['bytecode', 'compiler', 'vm']],
+  ['bytecode', ['resolver', 'interpreter', 'compiler', 'vm']],
+  ['compiler', ['resolver', 'interpreter', 'vm']],
+  ['vm', ['resolver', 'interpreter', 'compiler']],
+];
+
+function filesIn(folder: string): string[] {
+  const path = resolve(SOURCE_ROOT, folder);
+  return readdirSync(path, { recursive: true, encoding: 'utf8' }).filter(
+    (name) => name.endsWith('.ts'),
+  );
+}
+
+const runtimeFiles = filesIn('runtime');
 
 function importsOf(code: string): string[] {
   const pattern = /\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
   return Array.from(code.matchAll(pattern), (match) => match[1] ?? '');
 }
 
+function folderOf(file: string, specifier: string): string {
+  const target = relative(SOURCE_ROOT, resolve(dirname(file), specifier));
+  return target.split(sep)[0] ?? '';
+}
+
 function leavesSharedCode(file: string, specifier: string): boolean {
   if (!specifier.startsWith('.')) {
     return false;
   }
-  const target = relative(SOURCE_ROOT, resolve(dirname(file), specifier));
-  return !SHARED_FOLDERS.includes(target.split(sep)[0] ?? '');
+  return !SHARED_FOLDERS.includes(folderOf(file, specifier));
+}
+
+function importedFolders(file: string): string[] {
+  return importsOf(readFileSync(file, 'utf8'))
+    .filter((specifier) => specifier.startsWith('.'))
+    .map((specifier) => folderOf(file, specifier));
 }
 
 describe('layers: src/runtime', () => {
@@ -37,6 +60,18 @@ describe('layers: src/runtime', () => {
       (specifier) => leavesSharedCode(file, specifier),
     );
     expect(forbidden).toEqual([]);
+  });
+});
+
+describe.each(FORBIDDEN_IMPORTS)('layers: src/%s', (folder, forbidden) => {
+  it.each(forbidden)('does not import from %s', (other) => {
+    const files = filesIn(folder);
+    const offenders = files.filter((name) =>
+      importedFolders(resolve(SOURCE_ROOT, folder, name)).includes(other),
+    );
+
+    expect(files).not.toEqual([]);
+    expect(offenders).toEqual([]);
   });
 });
 
