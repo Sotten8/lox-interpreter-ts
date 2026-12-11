@@ -298,6 +298,11 @@ describe.each(BACKENDS)('%s: if', (backend) => {
       ['two'],
     ],
     [
+      'chooses a middle branch of a chain',
+      'var n = 3; if (n == 1) print "one"; else if (n == 2) print "two"; else if (n == 3) print "three"; else if (n == 4) print "four"; else print "many";',
+      ['three'],
+    ],
+    [
       'keeps locals in their places',
       '{ var a = 1; if (a) {} var b = 2; if (!a) {} else {} var c = 3; print a + b * 10 + c * 100; }',
       ['321'],
