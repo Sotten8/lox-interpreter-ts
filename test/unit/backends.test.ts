@@ -651,6 +651,11 @@ describe.each(BACKENDS)('%s: closures', (backend) => {
       ['new'],
     ],
     [
+      'keeps a variable open when another function returns',
+      'var peek; fun idle() {} { var door = "shut"; { fun look() { print door; } peek = look; } idle(); door = "open"; peek(); }',
+      ['open'],
+    ],
+    [
       'keeps a variable when return leaves a block',
       'fun f() { { var x = "blk"; fun g() { return x; } return g; } } print f()();',
       ['blk'],
