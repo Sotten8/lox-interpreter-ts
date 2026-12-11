@@ -62,4 +62,17 @@ describe('interpret: a use that the resolver did not record', () => {
       new Interpreter(() => undefined).interpret(statements, new Map()),
     ).toThrow("Resolver bug: 'depth' is not resolved.");
   });
+
+  it('hands the internal error itself to the caller', () => {
+    const { statements } = parse(scan('print depth;').tokens);
+    let thrown: unknown;
+
+    try {
+      new Interpreter(() => undefined).interpret(statements, new Map());
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+  });
 });

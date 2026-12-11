@@ -378,30 +378,24 @@ export class VM {
   }
 
   private captureUpvalue(slot: number): Upvalue {
-    let position = this.openUpvalues.length;
-    while (position > 0) {
-      const open = this.openUpvalues[position - 1];
-      if (open === undefined || open.slot < slot) {
-        break;
-      }
-      if (open.slot === slot) {
-        return open;
-      }
-      position--;
+    const open = this.openUpvalues.findLast((upvalue) => upvalue.slot <= slot);
+    if (open?.slot === slot) {
+      return open;
     }
+    const below = this.openUpvalues.findLastIndex(
+      (upvalue) => upvalue.slot < slot,
+    );
     const created = new Upvalue(this.stack, slot);
-    this.openUpvalues.splice(position, 0, created);
+    this.openUpvalues.splice(below + 1, 0, created);
     return created;
   }
 
   private closeUpvalues(fromSlot: number): void {
-    while (this.openUpvalues.length > 0) {
-      const last = this.openUpvalues[this.openUpvalues.length - 1];
-      if (last === undefined || last.slot < fromSlot) {
-        return;
-      }
+    let last = this.openUpvalues.at(-1);
+    while (last !== undefined && last.slot >= fromSlot) {
       last.close();
       this.openUpvalues.pop();
+      last = this.openUpvalues.at(-1);
     }
   }
 

@@ -610,6 +610,17 @@ describe('compiler: closing upvalues', () => {
     ]);
   });
 
+  it('forgets a capture when a later block reuses the slot', () => {
+    const source = '{ var first; fun peek() { first; } } { var second; }';
+
+    expect(codeOf(source)).toEqual([
+      ...[OpCode.Nil, OpCode.Closure, 0],
+      ...[OpCode.Pop, OpCode.CloseUpvalue],
+      ...[OpCode.Nil, OpCode.Pop],
+      OpCode.Return,
+    ]);
+  });
+
   it('lets a local function capture itself', () => {
     expect(codeOf('{ fun f() { f(); } }')).toEqual([
       ...[OpCode.Closure, 0, OpCode.CloseUpvalue, OpCode.Return],
