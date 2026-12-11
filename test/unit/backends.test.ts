@@ -646,6 +646,11 @@ describe.each(BACKENDS)('%s: closures', (backend) => {
       ['a', 'b'],
     ],
     [
+      'shares a variable after a higher one was captured first',
+      'var change; var show; { var low = "old"; var high = "other"; fun useHigh() { return high; } fun write() { low = "new"; } fun read() { print low; } change = write; show = read; } change(); show();',
+      ['new'],
+    ],
+    [
       'keeps a variable when return leaves a block',
       'fun f() { { var x = "blk"; fun g() { return x; } return g; } } print f()();',
       ['blk'],
