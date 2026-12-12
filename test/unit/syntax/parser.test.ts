@@ -279,6 +279,10 @@ describe('parse: if', () => {
       'if (a) 1; else if (b) 2; else 3;',
       ['(if a (expr 1) (if b (expr 2) (expr 3)))'],
     ],
+    [
+      'if (a) 1; else if (b) 2; else if (c) 3; else 4;',
+      ['(if a (expr 1) (if b (expr 2) (if c (expr 3) (expr 4))))'],
+    ],
     ['if (a) if (b) 1; else 2;', ['(if a (if b (expr 1) (expr 2)))']],
     [
       'if (a) { if (b) 1; } else 2;',

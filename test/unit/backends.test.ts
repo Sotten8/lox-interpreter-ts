@@ -298,6 +298,11 @@ describe.each(BACKENDS)('%s: if', (backend) => {
       ['two'],
     ],
     [
+      'chooses a middle branch of a chain',
+      'var n = 3; if (n == 1) print "one"; else if (n == 2) print "two"; else if (n == 3) print "three"; else if (n == 4) print "four"; else print "many";',
+      ['three'],
+    ],
+    [
       'keeps locals in their places',
       '{ var a = 1; if (a) {} var b = 2; if (!a) {} else {} var c = 3; print a + b * 10 + c * 100; }',
       ['321'],
@@ -649,6 +654,11 @@ describe.each(BACKENDS)('%s: closures', (backend) => {
       'shares a variable after a higher one was captured first',
       'var change; var show; { var low = "old"; var high = "other"; fun useHigh() { return high; } fun write() { low = "new"; } fun read() { print low; } change = write; show = read; } change(); show();',
       ['new'],
+    ],
+    [
+      'keeps a variable open when another function returns',
+      'var peek; fun idle() {} { var door = "shut"; { fun look() { print door; } peek = look; } idle(); door = "open"; peek(); }',
+      ['open'],
     ],
     [
       'keeps a variable when return leaves a block',

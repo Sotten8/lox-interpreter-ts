@@ -714,6 +714,16 @@ describe('printAst', () => {
     });
   });
 
+  it('gives no trees when another statement has a syntax error', () => {
+    expect(printAst('print 4;\nprint 2 *;\nprint 5;')).toEqual({
+      trees: [],
+      errors: [
+        { line: 2, column: 10, where: "at ';'", message: 'Expect expression.' },
+      ],
+      exitCode: 65,
+    });
+  });
+
   it('keeps one line for a statement with a line break or a backslash', () => {
     expect(printAst('print "top\nbottom";\nprint "a\\b";').trees).toEqual([
       '(print "top\\nbottom")',

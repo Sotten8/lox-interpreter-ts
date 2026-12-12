@@ -72,6 +72,26 @@ describe('compiler limits: constants', () => {
     expect(errorsOf(source)).toEqual(tooManyConstants('run'));
   });
 
+  it('accepts a local class whose name is the last constant', () => {
+    expect(errorsOf(`{ ${numbers(255)} class Box {} }`)).toEqual([]);
+  });
+
+  it('counts the name of a local class as a constant', () => {
+    expect(errorsOf(`{ ${numbers(256)} class Box {} }`)).toEqual(
+      tooManyConstants('Box'),
+    );
+  });
+
+  it('accepts a method whose name is the last constant', () => {
+    expect(errorsOf(`{ ${numbers(253)} class Box { open() {} } }`)).toEqual([]);
+  });
+
+  it('counts the name of a method apart from its body', () => {
+    expect(errorsOf(`{ ${numbers(254)} class Box { open() {} } }`)).toEqual(
+      tooManyConstants('open'),
+    );
+  });
+
   it('counts a superclass method name as a constant', () => {
     const source = `class A {} class B < A { f() { ${numbers(256)} super.g; } }`;
 
